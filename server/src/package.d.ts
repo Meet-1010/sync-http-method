@@ -114,6 +114,8 @@ export interface MemoryStore<T = unknown> {
   subscribe(listener: (resources: string[]) => void): () => void;
   getCurrentVersion(resource: string): StoredVersion<T> | null;
   listResources(): string[];
+  /** Bytes of content kept for a resource, or for every resource (older text and binary versions are kept as differences). */
+  retainedBytes(resource?: string): number;
 }
 
 /** In-memory store; maxVersions bounds history per resource. */

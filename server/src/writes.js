@@ -4,13 +4,13 @@ const crypto = require('crypto');
 const jsonpatch = require('fast-json-patch');
 const { isVersion, canonical, sameVersion } = require('./versions');
 const {
-  JSON_PATCH, MERGE_PATCH, SPLICE, PATCH_FORMATS, essence, isJsonType, isTextType, buildUpdate,
+  JSON_PATCH, MERGE_PATCH, SPLICE, PATCH_FORMATS, DEFAULT_ACCEPT, essence, isJsonType, isTextType, buildUpdate, representationBytes,
 } = require('../../shared/formats');
 const { base64Encode, base64Decode } = require('../../shared/media');
 const { applyMergePatch, applySplice } = require('../../client/src/apply');
-const { rebase } = require('./rebase');
+const { rebase, mergeAlways } = require('./rebase');
 const { JSON_RESULT } = require('./encode');
-const { MAX_RESOURCES } = require('./sync-core');
+const { MAX_RESOURCES, isPeer, rememberUpdate } = require('./sync-core');
 
 // Atomic changes to several resources (application/sync-changes+json, sent with POST):
 //
@@ -28,7 +28,9 @@ const { MAX_RESOURCES } = require('./sync-core');
 // for that resource). With "merge": true, a change from an earlier version is
 // rebased onto the current one when the two touch different parts (rebase.js), and
 // conflicts otherwise (409); a full representation from an older version is
-// merged as the change from its base to it. Results, per resource:
+// merged as the change from its base to it. With "merge": "always" nothing
+// conflicts: concurrent changes are merged by fixed rules (rebase.js), and where
+// they meet the result says "overlapped": true. Results, per resource:
 //   200 { from, to }                     applied; `to` is the new version (absent after delete)
 //   200 { from, to, rebased: true, update }  applied after rebasing; `update` brings the
 //                                        client's copy (base + its change) to `to`
@@ -56,8 +58,9 @@ function validate(request, isResourceName) {
   const names = Object.keys(changes);
   if (!names.length) return 'No changes';
   if (!names.every(isResourceName)) return 'Resource names must be absolute paths on this origin, such as "/users"';
-  if (merge !== undefined && typeof merge !== 'boolean') return 'merge must be a boolean';
+  if (merge !== undefined && typeof merge !== 'boolean' && merge !== 'always') return 'merge must be a boolean or "always"';
   if (accept !== undefined && (!Array.isArray(accept) || !accept.every(a => typeof a === 'string'))) return 'accept must be an array of media types';
+  if (request.peer !== undefined && !isPeer(request.peer)) return 'peer must be 1 to 128 printable ASCII characters, without spaces';
   for (const [name, c] of Object.entries(changes)) {
     if (!c || typeof c !== 'object' || Array.isArray(c)) return `Change for ${name} must be an object`;
     if (c.base !== null && !(isVersion(c.base) && (typeof c.base === 'string' ? [c.base] : c.base).every(id => /^[\x20-\x7E]+$/.test(id)))) {
@@ -108,8 +111,17 @@ function applyPatch(format, rep, data) {
   throw new Error(`${format} does not apply to ${rep.type}`);
 }
 
+// A splice patch the merge produced, as an update to `rep`, when the client
+// accepts splices and it is smaller than the representation.
+function spliceUpdate(splices, rep, accept) {
+  if (!splices || !(accept || DEFAULT_ACCEPT).includes(SPLICE)) return null;
+  return Buffer.byteLength(JSON.stringify(splices)) < representationBytes(rep).length ? { format: SPLICE, data: splices } : null;
+}
+
 // The update that brings the client's copy (`mine`) to the merged representation, for the response.
-function updateFor(mine, merged, accept) {
+function updateFor(mine, merged, accept, splices) {
+  const known = spliceUpdate(splices, merged, accept);
+  if (known) return known;
   const u = buildUpdate(mine, merged, accept);
   if (!u.full) return { format: u.format, data: u.data };
   if (isJsonType(merged.type)) return { type: merged.type, data: merged.data };
@@ -119,12 +131,14 @@ function updateFor(mine, merged, accept) {
 
 // Plans every change against the current versions: { entries, results, failed }.
 async function plan(request, { store, context, newVersion }) {
-  const merge = request.merge === true;
+  // 'parts': merge changes to different parts, conflicts otherwise; 'always': never conflict.
+  const mode = request.merge === 'always' ? 'always' : request.merge === true ? 'parts' : null;
   const accept = request.accept && request.accept.map(a => a.toLowerCase());
   const names = Object.keys(request.changes);
   const reads = await Promise.all(names.map(r => store.getCurrent(r, context)));
   const results = Object.create(null);
   const entries = [];
+  const updates = []; // updates the merges produced: [resource, from, to, update]
   let failed = false;
   const fail = (r, result) => { results[r] = result; failed = true; };
 
@@ -164,34 +178,47 @@ async function plan(request, { store, context, newVersion }) {
     }
 
     // The resource moved on since the client's base.
-    if (!merge) { fail(resource, { status: 412, current: now }); continue; }
-    if (c.delete) { fail(resource, { status: 409, current: now, reason: 'a deletion cannot be merged with a newer version' }); continue; }
+    if (!mode) { fail(resource, { status: 412, current: now }); continue; }
+    if (c.delete) {
+      if (mode !== 'always') { fail(resource, { status: 409, current: now, reason: 'a deletion cannot be merged with a newer version' }); continue; }
+      // merge: "always": the client's deletion, the later change, wins.
+      entries.push({ resource, expect: now, deleted: true });
+      results[resource] = { status: 200, from: base, rebased: true, overlapped: true };
+      continue;
+    }
     const baseRep = await store.getVersion(resource, base, context);
-    if (!baseRep) { fail(resource, { status: 409, current: now, reason: 'the base version is no longer kept' }); continue; }
-    const b = { ...baseRep, type: baseRep.type || 'application/json' };
+    let full;
+    try { full = format ? null : { type: c.type, data: representationOf(c) }; } catch (e) { fail(resource, { status: 422, reason: e.message }); continue; }
+    if (!baseRep && !(mode === 'always' && full)) { fail(resource, { status: 409, current: now, reason: 'the base version is no longer kept' }); continue; }
+    const b = baseRep && { ...baseRep, type: baseRep.type || 'application/json' };
     let mine;
+    try { mine = full || { type: b.type, data: applyPatch(format, b, c.data) }; } catch (e) { fail(resource, { status: 422, reason: e.message }); continue; }
+    // merge: "always" with a representation that cannot be merged (its base is no
+    // longer kept, or the media type changed on either side): the client's wins.
+    if (mode === 'always' && (!b || essence(mine.type) !== essence(b.type) || essence(mine.type) !== essence(cur.type))) {
+      const version = newVersion(resource);
+      entries.push({ resource, expect: now, version, type: mine.type, data: mine.data });
+      results[resource] = { status: 200, from: base, to: version, rebased: true, overlapped: true };
+      continue;
+    }
     let patchFormat = format;
     let patch = c.data;
-    try {
-      if (format) {
-        mine = { type: b.type, data: applyPatch(format, b, c.data) };
-      } else {
-        // A full representation from an older version: the change is from its base to it.
-        mine = { type: c.type, data: representationOf(c) };
-        if (essence(mine.type) !== essence(b.type)) { fail(resource, { status: 409, current: now, reason: 'the media type changed since the base' }); continue; }
-        const derived = buildUpdate(b, mine, isJsonType(b.type) ? [JSON_PATCH, MERGE_PATCH] : [SPLICE], { patchOnly: true });
-        if (derived.full) { fail(resource, { status: 409, current: now, reason: 'the change cannot be expressed as a patch to merge' }); continue; }
-        patchFormat = derived.format;
-        patch = derived.data;
-      }
-    } catch (e) { fail(resource, { status: 422, reason: e.message }); continue; }
-    const merged = rebase(patchFormat, b, cur, patch);
+    if (full) {
+      // A full representation from an older version: the change is from its base to it.
+      if (essence(mine.type) !== essence(b.type)) { fail(resource, { status: 409, current: now, reason: 'the media type changed since the base' }); continue; }
+      const derived = buildUpdate(b, mine, isJsonType(b.type) ? [JSON_PATCH, MERGE_PATCH] : [SPLICE], { patchOnly: true });
+      if (derived.full) { fail(resource, { status: 409, current: now, reason: 'the change cannot be expressed as a patch to merge' }); continue; }
+      patchFormat = derived.format;
+      patch = derived.data;
+    }
+    const merged = mode === 'always' ? mergeAlways(patchFormat, b, cur, mine, patch) : rebase(patchFormat, b, cur, patch);
     if (merged.conflict) { fail(resource, { status: 409, current: now, reason: merged.conflict }); continue; }
     const version = newVersion(resource);
     entries.push({ resource, expect: now, version, type: cur.type, data: merged.data });
-    results[resource] = { status: 200, from: base, to: version, rebased: true, update: updateFor(mine, { type: cur.type, data: merged.data }, accept) };
+    results[resource] = { status: 200, from: base, to: version, rebased: true, ...(merged.overlapped ? { overlapped: true } : {}), update: updateFor(mine, { type: cur.type, data: merged.data }, accept, merged.forMine) };
+    if (merged.forTheirs) updates.push([resource, now, version, merged.forTheirs]);
   }
-  return { entries, results, failed };
+  return { entries, results, failed, updates };
 }
 
 const respondWith = (status, results) => ({ status, headers: { 'Content-Type': JSON_RESULT }, body: Buffer.from(JSON.stringify({ results })) });
@@ -209,13 +236,17 @@ async function resolveWrite(bodyStr, { store, context, newVersion = defaultVersi
   if (Object.keys(request.changes).length > MAX_RESOURCES) return problemOf(413, 'Content Too Large', `At most ${MAX_RESOURCES} resources per request`);
 
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-    const { entries, results, failed } = await plan(request, { store, context, newVersion });
+    const { entries, results, failed, updates } = await plan(request, { store, context, newVersion });
     if (failed) {
       for (const r of Object.keys(request.changes)) if (results[r]?.status === 200) results[r] = { status: 424 };
       return respondWith(409, results);
     }
     const outcome = await store.write(entries, context);
-    if (outcome.ok) return respondWith(200, results);
+    if (outcome.ok) {
+      // Watchers that held the previous version receive the merge's own update.
+      for (const [resource, from, to, splices] of updates) rememberUpdate(store, resource, from, to, { format: SPLICE, data: splices });
+      return { ...respondWith(200, results), applied: { peer: request.peer, results } };
+    }
     // Another write landed between reading and writing: plan again from the new
     // versions. Statuses other than 412 are the store's answer (e.g. 403, 404).
     const statuses = outcome.statuses || {};

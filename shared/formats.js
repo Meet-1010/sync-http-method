@@ -1,7 +1,7 @@
 'use strict';
 
 const jsonpatch = require('fast-json-patch');
-const { diffLines, diffWordsWithSpace } = require('diff');
+const { diffLines, diffWordsWithSpace, diffArrays } = require('diff');
 
 const {
   JSON_PATCH, MERGE_PATCH, SPLICE, essence, isJsonType, isTextType, representationBytes: repBytes,
@@ -121,6 +121,78 @@ function computeByteSplices(oldBytes, newBytes) {
   return { unit: 'byte', splices: [[prefix, a.length - prefix - suffix, insert]] };
 }
 
+// ── Edit scripts, for merging ─────────────────────────────────────────────────
+// Unlike the smallest patch, which may replace a whole span, an edit script never
+// deletes and reinserts what both versions share, so that a change another writer
+// made to that shared part can be told apart and kept. Lines first, then, within
+// each changed block, the longest common subsequence of code points (or bytes).
+
+const LCS_LIMIT = 20000;
+const WORD_LIMIT = 20;
+
+function lcsSplices(oldUnits, newUnits, offset, join) {
+  const out = [];
+  let pos = offset;
+  let cur = null;
+  for (const part of diffArrays(oldUnits, newUnits)) {
+    if (part.added) {
+      if (!cur) cur = [pos, 0, []];
+      cur[2].push(...part.value);
+    } else if (part.removed) {
+      if (!cur) cur = [pos, 0, []];
+      cur[1] += part.value.length;
+      pos += part.value.length;
+    } else {
+      if (cur) { out.push(cur); cur = null; }
+      pos += part.value.length;
+    }
+  }
+  if (cur) out.push(cur);
+  return out.map(([s, d, ins]) => [s, d, join(ins)]);
+}
+
+// Within a changed block, words are compared first. A changed passage is then
+// diffed character by character if at least half of it survives (as for
+// "colour" -> "color") or it is long (over WORD_LIMIT code points: text without
+// spaces, long identifiers), and otherwise taken as replaced as a whole (as for
+// "lazy" -> "sleepy"), which is what a writer who retyped it did.
+function refineEdit(start, deleted, inserted) {
+  const del = codepoints(deleted);
+  const ins = codepoints(inserted);
+  if (!del.length || !ins.length || del.length + ins.length > LCS_LIMIT) return [[start, del.length, inserted]];
+  const parts = lcsSplices(del, ins, start, u => u.join(''));
+  const kept = del.length - parts.reduce((n, [, d]) => n + d, 0);
+  const longer = Math.max(del.length, ins.length);
+  return kept * 2 >= longer || longer > WORD_LIMIT ? parts : [[start, del.length, inserted]];
+}
+
+function editTextSplices(oldText, newText) {
+  const splices = [];
+  for (const block of splicesFromParts(diffLines(oldText, newText))) {
+    if (!block.del || !block.ins) { splices.push([block.start, block.del, block.ins]); continue; }
+    for (const sp of splicesFromParts(diffWordsWithSpace(block.deleted, block.ins), block.start)) {
+      splices.push(...refineEdit(sp.start, sp.deleted, sp.ins));
+    }
+  }
+  return { unit: 'codepoint', splices };
+}
+
+function editByteSplices(oldBytes, newBytes) {
+  const a = oldBytes;
+  const b = newBytes;
+  let p = 0;
+  while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  let q = 0;
+  while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++;
+  const oldMid = a.subarray(p, a.length - q);
+  const newMid = b.subarray(p, b.length - q);
+  if (!oldMid.length && !newMid.length) return { unit: 'byte', splices: [] };
+  if (!oldMid.length || !newMid.length || oldMid.length + newMid.length > 2 * LCS_LIMIT) {
+    return { unit: 'byte', splices: [[p, oldMid.length, base64Encode(newMid)]] };
+  }
+  return { unit: 'byte', splices: lcsSplices([...oldMid], [...newMid], p, u => base64Encode(Uint8Array.from(u))) };
+}
+
 // ── Choosing an update ────────────────────────────────────────────────────────
 
 const patchSize = data => byteLength(JSON.stringify(data));
@@ -159,5 +231,5 @@ function buildUpdate(base, current, accept, { patchOnly = false } = {}) {
 module.exports = {
   JSON_PATCH, MERGE_PATCH, SPLICE, PATCH_FORMATS, DEFAULT_ACCEPT,
   essence, isJsonType, isTextType, representationBytes,
-  computeMergePatch, computeTextSplices, computeByteSplices, buildUpdate,
+  computeMergePatch, computeTextSplices, computeByteSplices, editTextSplices, editByteSplices, buildUpdate,
 };

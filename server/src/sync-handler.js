@@ -1,7 +1,7 @@
 'use strict';
 
 const zlib = require('zlib');
-const { planResults, materializeAll, MAX_RESOURCES } = require('./sync-core');
+const { planResults, materializeAll, MAX_RESOURCES, isPeer } = require('./sync-core');
 const { isVersion } = require('./versions');
 const { negotiate, encodeJson, encodeMultipart, sfString, JSON_RESULT, MULTIPART } = require('./encode');
 
@@ -182,6 +182,7 @@ function parseRequest(bodyStr, headers) {
   for (const flag of ['recover', 'consistent', 'links', 'redirect', 'next', 'watch']) {
     if (request[flag] !== undefined && typeof request[flag] !== 'boolean') return { error: problem(422, `${flag} must be a boolean`) };
   }
+  if (request.peer !== undefined && !isPeer(request.peer)) return { error: problem(422, 'peer must be 1 to 128 printable ASCII characters, without spaces') };
   return { request };
 }
 

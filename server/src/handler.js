@@ -47,6 +47,10 @@ function readBody(req) {
   });
 }
 
+// Requests with the same credentials are from the same requester: idempotency keys
+// and peers are scoped to it.
+const credentialsOf = req => crypto.createHash('sha256').update(`${req.headers.authorization || ''}\n${req.headers.cookie || ''}`).digest('base64url');
+
 function send(res, response, acceptEncoding, extraHeaders = {}, headOnly = false) {
   const { status, headers, body } = finalize({ ...response, headers: { ...response.headers, ...extraHeaders } }, acceptEncoding);
   res.statusCode = status;
@@ -172,7 +176,7 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
       if (body.tooLarge) return send(res, problem(413, `Content exceeds ${MAX_BODY_BYTES} bytes`), '');
       // Keys are scoped to the requester's credentials, so one requester can never
       // receive the stored response to another's request.
-      const scope = crypto.createHash('sha256').update(`${req.headers.authorization || ''}\n${req.headers.cookie || ''}`).digest('base64url');
+      const scope = credentialsOf(req);
       const key = req.headers['idempotency-key'] && `${scope} ${req.headers['idempotency-key']}`;
       const digest = key && crypto.createHash('sha256').update(body.text).digest('base64url');
       if (key && idempotent.has(key)) {
@@ -183,6 +187,7 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
       }
       if (key) idempotent.set(key, { digest, response: null });
       response = await resolveWrite(body.text, { store, context, newVersion, isResourceName });
+      if (response.applied?.peer) heldAfterWrite(response.applied, scope);
       if (key) {
         if (response.status >= 500) idempotent.delete(key);
         else idempotent.set(key, { digest, response });
@@ -226,7 +231,10 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
       // shared result holding them: every watcher that receives the same change from
       // the same versions receives the same link, which shared caches serve.
       eventLinks: request.links === true && lc?.shared ? lc : null,
-      credentials: crypto.createHash('sha256').update(`${req.headers.authorization || ''}\n${req.headers.cookie || ''}`).digest('base64url'),
+      credentials: credentialsOf(req),
+      // The client's name for itself: its own changes, sent with the same peer and
+      // credentials, are not streamed back to it (it has them from the response).
+      peer: request.peer ?? null,
       dirty: new Set(),
       busy: true,
       closed: false,
@@ -270,6 +278,17 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
     } catch (e) {
       console.error('SYNC store error:', e);
       w.close();
+    }
+  }
+
+  // A write with a peer: that client's watches (same peer, same credentials) now
+  // hold the versions the response gives it, so its own change is not sent back.
+  function heldAfterWrite({ peer, results }, credentials) {
+    for (const w of watchers) {
+      if (w.peer !== peer || w.credentials !== credentials || w.closed) continue;
+      for (const [resource, result] of Object.entries(results)) {
+        if (result.status === 200 && w.watched.has(resource)) w.held.set(resource, result.to ?? null);
+      }
     }
   }
 
@@ -323,7 +342,9 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
   function schedule() {
     if (dispatchScheduled) return;
     dispatchScheduled = true;
-    queueMicrotask(dispatch);
+    // After the current task and its promise jobs, so that a write's own watchers
+    // (heldAfterWrite) are known before its change is streamed.
+    setImmediate(dispatch);
   }
 
   function dispatch() {

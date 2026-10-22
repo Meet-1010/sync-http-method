@@ -33,6 +33,52 @@ beforeEach(() => resetTransportCache());
 
 const lines = n => Array.from({ length: n }, (_, i) => `Line ${i}: the quick brown fox jumps over the lazy dog.`).join('\n') + '\n';
 
+// ─── The memory store keeps older versions as differences ───────────────────
+
+describe('The memory store keeps older versions as differences', () => {
+  test('Every kept version of text and binary content reads back exactly, for a fraction of the copies', () => {
+    const { rng } = require('../../benchmarks/lib/dataset');
+    const random = rng(42);
+    const store = createMemoryStore({ maxVersions: 50 });
+    const texts = [];
+    const blobs = [];
+    let text = 'Lorem ipsum dolor sit amet, \u{1F600} consectetur\n'.repeat(40);
+    let blob = Buffer.from(Array.from({ length: 4000 }, (_, i) => i % 251));
+    for (let v = 0; v < 80; v++) {
+      const at = Math.floor(random() * text.length);
+      text = text.slice(0, at) + (random() < 0.5 ? 'x\u{1F680}' : '') + text.slice(at + Math.floor(random() * 4));
+      const b = Buffer.from(blob);
+      const k = Math.floor(random() * b.length);
+      b[k] = v;
+      blob = random() < 0.3 ? Buffer.concat([b.subarray(0, k), Buffer.from([v, v]), b.subarray(k)]) : b;
+      store.addVersion('/t', `t${v}`, text, 'text/plain');
+      store.addVersion('/b', `b${v}`, blob, 'application/octet-stream');
+      texts.push(text);
+      blobs.push(blob);
+    }
+    for (let v = 30; v < 80; v++) {
+      expect(store.getVersion('/t', `t${v}`).data).toBe(texts[v]);
+      expect(Buffer.compare(Buffer.from(store.getVersion('/b', `b${v}`).data), blobs[v])).toBe(0);
+    }
+    expect(store.getVersion('/t', 't29')).toBeNull();
+    // 50 versions of each, kept for little more than one copy.
+    expect(store.retainedBytes('/t')).toBeLessThan(Buffer.byteLength(text) * 2);
+    expect(store.retainedBytes('/b')).toBeLessThan(blob.length * 2);
+    expect(store.retainedBytes()).toBe(store.retainedBytes('/t') + store.retainedBytes('/b'));
+  });
+
+  test('A version kept as a difference still reads back after a deletion and a new start', () => {
+    const store = createMemoryStore();
+    store.addVersion('/t', 'a', 'one\n', 'text/plain');
+    store.addVersion('/t', 'b', 'one two\n', 'text/plain');
+    store.remove('/t');
+    store.addVersion('/t', 'c', 'fresh\n', 'text/plain');
+    expect(store.getVersion('/t', 'a').data).toBe('one\n');
+    expect(store.getVersion('/t', 'b').data).toBe('one two\n');
+    expect(store.getCurrent('/t').data).toBe('fresh\n');
+  });
+});
+
 // ─── Versions as sets ────────────────────────────────────────────────────────
 
 describe('Versions as sets of identifiers', () => {
@@ -1389,6 +1435,65 @@ describe('Watching (live updates)', () => {
     await p.close();
     expect(errors).toHaveLength(1);
   });
+
+  const writeAs = (peer, changes, headers = {}) => fetch(srv.url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/sync-changes+json', ...headers },
+    body: JSON.stringify({ changes, ...(peer ? { peer } : {}) }),
+  });
+
+  test("A peer's own changes are not streamed back to it; everyone else's are, from the version it now holds", async () => {
+    const mine = await rawWatch({ baselines: { '/a': 'a1', '/c': 'c1' }, peer: 'p-1' });
+    const other = await rawWatch({ baselines: { '/a': 'a1', '/c': 'c1' } });
+    await tick();
+    const res = await writeAs('p-1', { '/a': { base: 'a1', type: 'application/json', data: doc(2) } });
+    const { to } = (await res.json()).results['/a'];
+    await tick();
+    expect(mine.events).toHaveLength(1);
+    expect(other.events).toHaveLength(2);
+    expect(other.events[1]['/a']).toMatchObject({ from: 'a1', to });
+    // Another writer's change reaches the peer as an update from the version its write gave it.
+    await writeAs('p-2', { '/a': { base: to, format: 'application/merge-patch+json', data: { n: 3 } } });
+    await tick();
+    expect(mine.events).toHaveLength(2);
+    expect(mine.events[1]['/a']).toMatchObject({ status: 200, from: to });
+    await mine.close();
+    await other.close();
+  });
+
+  test('A peer name sent with other credentials does not hide the change', async () => {
+    const mine = await rawWatch({ baselines: { '/a': 'a1' }, peer: 'p-1' }, { Authorization: 'Bearer alice' });
+    await tick();
+    await writeAs('p-1', { '/a': { base: 'a1', type: 'application/json', data: doc(2) } }, { Authorization: 'Bearer mallory' });
+    await tick();
+    expect(mine.events).toHaveLength(2);
+    expect(mine.events[1]['/a']).toMatchObject({ status: 200, from: 'a1' });
+    await mine.close();
+  });
+
+  test('peer must be a short token', async () => {
+    for (const peer of ['', 'has space', 'x'.repeat(129), 7]) {
+      const watch = await fetch(srv.url, { method: 'QUERY', headers: { 'Content-Type': 'application/sync-baseline+json' }, body: JSON.stringify({ baselines: { '/a': null }, peer }) });
+      expect(watch.status).toBe(422);
+      const write = await fetch(srv.url, { method: 'POST', headers: { 'Content-Type': 'application/sync-changes+json' }, body: JSON.stringify({ changes: { '/a': { base: 'a1', delete: true } }, peer }) });
+      expect(write.status).toBe(422);
+    }
+  });
+
+  test('client.watch and client.write share a peer: the writer stays current without its own echo', async () => {
+    const writer = createSyncClient(srv.url);
+    const seen = [];
+    const handle = writer.watch(['/a'], { onChange: o => seen.push(o.changed) });
+    await tick();
+    await writer.write({ '/a': { value: doc(5) } });
+    await tick();
+    expect(seen).toEqual([['/a']]); // the first event only
+    store.addVersion('/a', 'a9', doc(9));
+    await tick();
+    expect(writer.get('/a')).toEqual(doc(9));
+    handle.close();
+    await handle.closed;
+  });
 });
 
 // ─── Atomic changes to several resources ────────────────────────────────────
@@ -1651,8 +1756,10 @@ describe('Rebasing text: merged edits equal both edits applied to the base', () 
   const { computeTextSplices } = require('../src/formats');
   let seed = 99;
   const rand = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
-  const words = ['alpha', 'βeta', '漢字', '😀', 'x', ' ', '\n', 'longer words here', 'é'];
-  const pick = () => words[Math.floor(rand() * words.length)];
+  // Every word is unique, so that the diff of each change is unambiguous.
+  const words = ['alpha', 'βeta', '漢字', '😀', 'x', 'longer', 'é'];
+  let serial = 0;
+  const pick = () => `${words[Math.floor(rand() * words.length)]}${serial++}${rand() < 0.15 ? '\n' : ' '}`;
 
   test('400 random pairs of edits to disjoint ranges merge exactly', () => {
     let merged = 0;
@@ -1683,5 +1790,208 @@ describe('Rebasing text: merged edits equal both edits applied to the base', () 
       merged++;
     }
     expect(merged).toBeGreaterThan(300);
+  });
+});
+
+// ─── merge: "always": concurrent changes merged without conflicts ────────────
+
+describe('merge: "always"', () => {
+  let srv, store;
+  const post = payload => fetch(srv.url, { method: 'POST', headers: { 'Content-Type': 'application/sync-changes+json' }, body: JSON.stringify(payload) });
+  const splice = (unit, splices) => ({ format: 'application/sync-splice+json', data: { unit, splices } });
+  beforeEach(async () => {
+    store = createMemoryStore();
+    srv = await serve(store);
+  });
+  afterEach(() => srv.close());
+
+  test('Overlapping text edits are both kept, the server first, and the result says they overlapped', async () => {
+    store.addVersion('/t', 't1', 'the lazy dog\n', 'text/plain');
+    store.addVersion('/t', 't2', 'the sleepy dog\n', 'text/plain');
+    const res = await post({ changes: { '/t': { base: 't1', ...splice('codepoint', [[4, 4, 'tired']]) } }, merge: 'always' });
+    expect(res.status).toBe(200);
+    expect((await res.json()).results['/t']).toMatchObject({ status: 200, rebased: true, overlapped: true });
+    // Both writers replaced the same word: both replacements are kept, the server's first.
+    expect(store.getCurrent('/t').data).toBe('the sleepytired dog\n');
+  });
+
+  test('Edits to different places are merged without the overlapped flag', async () => {
+    store.addVersion('/t', 't1', 'one two three\n', 'text/plain');
+    store.addVersion('/t', 't2', 'ONE two three\n', 'text/plain');
+    const res = await post({ changes: { '/t': { base: 't1', ...splice('codepoint', [[8, 5, '3']]) } }, merge: 'always' });
+    const r = (await res.json()).results['/t'];
+    expect(r).toMatchObject({ status: 200, rebased: true });
+    expect(r).not.toHaveProperty('overlapped');
+    expect(store.getCurrent('/t').data).toBe('ONE two 3\n');
+  });
+
+  test("Text deleted by either side is deleted; insertions inside the other side's deletion survive", async () => {
+    store.addVersion('/t', 't1', 'abcdefghij', 'text/plain');
+    store.addVersion('/t', 't2', 'abXYhij', 'text/plain'); // the server replaced cdefg with XY
+    const res = await post({ changes: { '/t': { base: 't1', ...splice('codepoint', [[4, 0, '+'], [8, 1, '']]) } }, merge: 'always' }); // insert at e, delete i
+    expect(res.status).toBe(200);
+    expect(store.getCurrent('/t').data).toBe('abXY+hj');
+  });
+
+  test("JSON: fields changed on one side merge; a field changed on both takes the client's value", async () => {
+    store.addVersion('/a', 'a1', { title: 'A', count: 1, tags: ['x'], items: [{ id: 1, a: 1, b: 1 }] });
+    store.addVersion('/a', 'a2', { title: 'Theirs', count: 1, tags: ['x', 'server'], items: [{ id: 1, a: 9, b: 1 }] });
+    const res = await post({ changes: { '/a': { base: 'a1', type: 'application/json', data: { title: 'Mine', count: 5, tags: ['client', 'x'], items: [{ id: 1, a: 1, b: 7 }] } } }, merge: 'always' });
+    expect((await res.json()).results['/a']).toMatchObject({ status: 200, rebased: true, overlapped: true });
+    expect(store.getCurrent('/a').data).toEqual({ title: 'Mine', count: 5, tags: ['client', 'x', 'server'], items: [{ id: 1, a: 9, b: 7 }] });
+  });
+
+  test('JSON: members added on both sides are merged; a member removed on one side and kept on the other is removed', async () => {
+    store.addVersion('/a', 'a1', { keep: 1, gone: 1 });
+    store.addVersion('/a', 'a2', { keep: 1, gone: 1, theirs: { x: 1 } });
+    await post({ changes: { '/a': { base: 'a1', format: 'application/merge-patch+json', data: { gone: null, mine: true } } }, merge: 'always' });
+    expect(store.getCurrent('/a').data).toEqual({ keep: 1, theirs: { x: 1 }, mine: true });
+  });
+
+  test('Binary edits merge the same way', async () => {
+    store.addVersion('/b', 'b1', new Uint8Array([1, 2, 3, 4, 5, 6]), 'application/octet-stream');
+    store.addVersion('/b', 'b2', new Uint8Array([1, 2, 30, 40, 5, 6]), 'application/octet-stream');
+    const res = await post({ changes: { '/b': { base: 'b1', ...splice('byte', [[2, 2, Buffer.from([33]).toString('base64')]]) } }, merge: 'always' });
+    expect((await res.json()).results['/b']).toMatchObject({ overlapped: true });
+    expect([...store.getCurrent('/b').data]).toEqual([1, 2, 30, 40, 33, 5, 6]);
+  });
+
+  test('A deletion, or a change of media type, from an older version wins as the later change', async () => {
+    store.addVersion('/d', 'd1', { v: 1 });
+    store.addVersion('/d', 'd2', { v: 2 });
+    store.addVersion('/m', 'm1', 'text\n', 'text/plain');
+    store.addVersion('/m', 'm2', 'other\n', 'text/plain');
+    const res = await post({ changes: { '/d': { base: 'd1', delete: true }, '/m': { base: 'm1', type: 'text/markdown', data: '# md\n' } }, merge: 'always' });
+    expect(res.status).toBe(200);
+    const { results } = await res.json();
+    expect(results['/d']).toMatchObject({ status: 200, overlapped: true });
+    expect(store.getCurrent('/d')).toBeNull();
+    expect(store.getCurrent('/m')).toMatchObject({ type: 'text/markdown', data: '# md\n' });
+  });
+
+  test('A change from an older version wins over a newer change of media type', async () => {
+    store.addVersion('/m', 'm1', 'text\n', 'text/plain');
+    store.addVersion('/m', 'm2', { now: 'json' });
+    const res = await post({ changes: { '/m': { base: 'm1', ...splice('codepoint', [[0, 4, 'edited']]) } }, merge: 'always' });
+    expect(res.status).toBe(200);
+    expect((await res.json()).results['/m']).toMatchObject({ status: 200, rebased: true, overlapped: true });
+    expect(store.getCurrent('/m')).toMatchObject({ type: 'text/plain', data: 'edited\n' });
+  });
+
+  test('Without its base, a full representation replaces the resource and a patch conflicts', async () => {
+    const s2 = createMemoryStore({ maxVersions: 2 });
+    const srv2 = await serve(s2);
+    try {
+      for (const [v, d] of [['t1', 'one\n'], ['t2', 'two\n'], ['t3', 'three\n']]) s2.addVersion('/t', v, d, 'text/plain');
+      const send = change => fetch(srv2.url, { method: 'POST', headers: { 'Content-Type': 'application/sync-changes+json' }, body: JSON.stringify({ changes: { '/t': change }, merge: 'always' }) });
+      const patched = await send({ base: 't1', ...splice('codepoint', [[0, 3, 'uno']]) });
+      expect(patched.status).toBe(409);
+      expect((await patched.json()).results['/t']).toMatchObject({ status: 409, current: 't3' });
+      const whole = await send({ base: 't1', type: 'text/plain', data: 'mine\n' });
+      expect(whole.status).toBe(200);
+      expect((await whole.json()).results['/t']).toMatchObject({ status: 200, overlapped: true });
+      expect(s2.getCurrent('/t').data).toBe('mine\n');
+    } finally { srv2.close(); }
+  });
+
+  test('A client patch that rewrites the whole text is merged as the edit it really makes', async () => {
+    const base = 'alpha beta gamma delta\n';
+    store.addVersion('/t', 't1', base, 'text/plain');
+    store.addVersion('/t', 't2', 'alpha BETA gamma delta\n', 'text/plain');
+    const mine = 'alpha beta gamma DELTA\n';
+    for (const merge of [true, 'always']) {
+      store.addVersion('/t', 't1', base, 'text/plain');
+      store.addVersion('/t', 't2', 'alpha BETA gamma delta\n', 'text/plain');
+      const res = await post({ changes: { '/t': { base: 't1', ...splice('codepoint', [[0, Array.from(base).length, mine]]) } }, merge });
+      expect(res.status).toBe(200);
+      expect(store.getCurrent('/t').data).toBe('alpha BETA gamma DELTA\n');
+    }
+  });
+
+  test('Other values of merge are rejected', async () => {
+    store.addVersion('/a', 'a1', { v: 1 });
+    expect((await post({ changes: { '/a': { base: 'a1', type: 'application/json', data: {} } }, merge: 'sometimes' })).status).toBe(422);
+  });
+
+  test('client.write with merge: "always" converges with a concurrent edit to the same place', async () => {
+    store.addVersion('/t', 't1', 'Hello world\n', 'text/plain');
+    const client = createSyncClient(srv.url);
+    await client.sync(['/t']);
+    store.addVersion('/t', 't2', 'Hello there world\n', 'text/plain');
+    const out = await client.write({ '/t': { value: 'Hello big world\n' } }, { merge: 'always' });
+    expect(out.rebased).toEqual(['/t']);
+    expect(store.getCurrent('/t').data).toBe('Hello there big world\n');
+    expect(client.get('/t')).toBe(store.getCurrent('/t').data);
+  });
+
+  test('client.write holds its own value when it wins outright, and reports the overlap', async () => {
+    store.addVersion('/m', 'm1', 'text\n', 'text/plain');
+    const client = createSyncClient(srv.url);
+    await client.sync(['/m']);
+    store.addVersion('/m', 'm2', { now: 'json' });
+    const out = await client.write({ '/m': { value: 'mine\n', type: 'text/plain' } }, { merge: 'always' });
+    expect(out).toMatchObject({ rebased: ['/m'], overlapped: ['/m'] });
+    expect(client.get('/m')).toBe('mine\n');
+    expect(store.getCurrent('/m')).toMatchObject({ type: 'text/plain', data: 'mine\n' });
+  });
+
+  test('300 random pairs of overlapping text edits: every insertion survives once, and a unit survives exactly when neither side deleted it', () => {
+    const { mergeAlways } = require('../src/rebase');
+    const { applySplice } = require('../../client/src/apply');
+    let seed = 7;
+    const rand = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    let next = 0x4e00;
+    const fresh = n => Array.from({ length: n }, () => String.fromCodePoint(next++)).join(''); // unique units
+    const randomEdits = units => {
+      // Non-overlapping splices against `units`, from left to right.
+      const out = [];
+      let pos = 0;
+      while (pos < units.length && out.length < 4) {
+        const s = pos + Math.floor(rand() * 6);
+        if (s > units.length) break;
+        const d = Math.min(Math.floor(rand() * 5), units.length - s);
+        out.push([s, d, rand() < 0.85 ? fresh(1 + Math.floor(rand() * 3)) : '']);
+        pos = s + d + 1;
+      }
+      return out.filter(([, d, ins]) => d || ins);
+    };
+    const apply = (units, splices) => { const out = units.slice(); for (const [s, d, ins] of splices.slice().reverse()) out.splice(s, d, ...Array.from(ins)); return out.join(''); };
+    for (let t = 0; t < 300; t++) {
+      const base = Array.from(fresh(20 + Math.floor(rand() * 30)));
+      const theirs = randomEdits(base);
+      const mine = randomEdits(base);
+      if (!mine.length) continue;
+      const current = apply(base, theirs);
+      const out = mergeAlways('application/sync-splice+json', { type: 'text/plain', data: base.join('') }, { type: 'text/plain', data: current }, { type: 'text/plain', data: apply(base, mine) }, { unit: 'codepoint', splices: mine });
+      expect(out.conflict).toBeUndefined();
+      const merged = out.data;
+      const deleted = new Set();
+      for (const [s, d] of [...theirs, ...mine]) for (let k = s; k < s + d; k++) deleted.add(base[k]);
+      for (const unit of base) expect(merged.includes(unit)).toBe(!deleted.has(unit));
+      for (const [, , ins] of [...theirs, ...mine]) if (ins) expect(merged.split(ins).length - 1).toBe(1);
+      // Surviving base units keep their order.
+      const survivors = base.filter(u => !deleted.has(u)).join('');
+      expect(Array.from(merged).filter(u => base.includes(u)).join('')).toBe(survivors);
+      // The updates the merge returns bring each side to the merged text.
+      expect(applySplice(apply(base, mine), out.forMine)).toBe(merged);
+      expect(applySplice(current, out.forTheirs)).toBe(merged);
+    }
+  });
+
+  test('The updates a merge produces are what watchers and the writer receive', async () => {
+    const { stats } = require('../src/sync-core');
+    const { applySplice } = require('../../client/src/apply');
+    store.addVersion('/t', 't1', 'alpha beta gamma\n'.repeat(20), 'text/plain');
+    store.addVersion('/t', 't2', 'ALPHA beta gamma\n' + 'alpha beta gamma\n'.repeat(19), 'text/plain');
+    const watcher = createSyncClient(srv.url);
+    await watcher.sync(['/t']);
+    const before = stats.computed;
+    const res = await post({ changes: { '/t': { base: 't1', ...splice('codepoint', [[323, 5, 'GAMMA']]) } }, merge: 'always', accept: ['application/sync-splice+json'] });
+    const r = (await res.json()).results['/t'];
+    const mine = applySplice('alpha beta gamma\n'.repeat(20), { unit: 'codepoint', splices: [[323, 5, 'GAMMA']] });
+    expect(applySplice(mine, r.update.data)).toBe(store.getCurrent('/t').data);
+    await watcher.sync(['/t']);
+    expect(watcher.get('/t')).toBe(store.getCurrent('/t').data);
+    expect(stats.computed).toBe(before); // nothing was found by comparing texts
   });
 });

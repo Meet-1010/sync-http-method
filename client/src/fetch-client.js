@@ -184,6 +184,9 @@ class SyncClient {
     this.options = { accept: [MERGE_PATCH, JSON_PATCH, SPLICE], ...options };
     this.entries = new Map(); // resource -> { version, type, value }
     this.nextUri = null; // { uri, key }: see sync()
+    // Sent with watches and writes, so the server does not stream this client's own
+    // changes back to it.
+    this.peer = options.peer === undefined ? idempotencyKey() : options.peer;
     if (options.state) this.load(options.state);
   }
 
@@ -301,6 +304,7 @@ class SyncClient {
     const baselines = Object.fromEntries(list.map(r => [r, this.entries.get(r)?.version ?? null]));
     const { accept, recover, links, headers } = this.options;
     const payload = { baselines, watch: true };
+    if (this.peer) payload.peer = this.peer;
     if (accept) payload.accept = accept;
     if (recover === false) payload.recover = false;
     if (consistent) payload.consistent = true;
@@ -410,7 +414,8 @@ class SyncClient {
   // version it holds, or the whole value for a resource it does not hold), or
   // { delete: true }. Either every change is applied or none is; with merge: true
   // the server rebases changes made from an older version when they do not
-  // conflict. On success the client holds the new versions (merged values if the
+  // conflict, and with merge: 'always' it merges every concurrent change by fixed
+  // rules and never reports a conflict. On success the client holds the new versions (merged values if the
   // server rebased); otherwise it throws SyncError with the per-resource results.
   async write(changes, { merge = false, signal } = {}) {
     const { buildUpdate } = require('../../shared/formats');
@@ -434,7 +439,7 @@ class SyncClient {
       const u = buildUpdate({ type: held.type, data: held.value }, { type, data: c.value }, accept, { patchOnly: merge });
       wire[resource] = u.full ? { base: held.version, ...full } : { base: held.version, format: u.format, data: u.data };
     }
-    const body = JSON.stringify({ changes: wire, ...(merge ? { merge: true } : {}), ...(accept ? { accept } : {}) });
+    const body = JSON.stringify({ changes: wire, ...(merge ? { merge } : {}), ...(accept ? { accept } : {}), ...(this.peer ? { peer: this.peer } : {}) });
     const key = idempotencyKey();
     const send = () => fetchImpl(base.toString(), {
       method: 'POST',
@@ -455,19 +460,22 @@ class SyncClient {
       throw Object.assign(new SyncError(res.status, out, `The changes were not applied (status ${res.status})`), { results: out?.results });
     }
     const rebased = [];
+    const overlapped = [];
     for (const [resource, result] of Object.entries(out.results)) {
+      if (result.rebased) rebased.push(resource);
+      if (result.overlapped) overlapped.push(resource);
       if (wire[resource].delete) { this.entries.delete(resource); continue; }
       let value = mine[resource].value;
-      if (result.rebased) {
-        rebased.push(resource);
-        const u = result.update;
+      // Without an update, the merged value is the client's own.
+      const u = result.rebased && result.update;
+      if (u) {
         value = u.format
           ? applyResult(value, MINE, { status: 200, from: MINE, to: result.to, format: u.format, data: u.data })
           : applyResult(undefined, null, { status: 200, from: null, to: result.to, ...u });
       }
       this.entries.set(resource, { version: result.to, type: mine[resource].type, value });
     }
-    return { results: out.results, rebased };
+    return { results: out.results, rebased, overlapped };
   }
 
   // What a next URI was issued for: the resources, the versions held, and the

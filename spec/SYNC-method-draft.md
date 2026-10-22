@@ -47,7 +47,7 @@ An earlier version of this proposal defined a new method; that design is not pur
 
 ### 1.3. Relationship to Other Work
 
-**Braid-HTTP** [BRAID] [BRAID-VERSIONS]. A `GET` carrying a `Parents` header asks for the updates since a stated version; Braid defines versions as sets of identifiers forming a history that is a directed acyclic graph, patches, subscriptions, and merge types for multiple concurrent writers. It covers far more than this document. Requests are per resource; Braid's multiplexing extension [BRAID-MUX] carries many subscriptions over one connection, while each resource is still requested individually. SYNC adopts Braid's model of versions and its `Version` and `Parents` fields within multipart results, and is intended to serve Braid resources: a client can catch up many resources with one SYNC request and then subscribe to them. SYNC's watching (Section 4.12) carries changes to many resources in one stream and delivers changes made together as one event; Braid's subscriptions are per resource. SYNC's atomic changes (Section 7) apply to several resources together; Braid's `PUT` applies to one, and Braid's merge types resolve concurrent edits to the same part of a resource, which Section 7.3 reports as a conflict.
+**Braid-HTTP** [BRAID] [BRAID-VERSIONS]. A `GET` carrying a `Parents` header asks for the updates since a stated version; Braid defines versions as sets of identifiers forming a history that is a directed acyclic graph, patches, subscriptions, and merge types for multiple concurrent writers. It covers far more than this document. Requests are per resource; Braid's multiplexing extension [BRAID-MUX] carries many subscriptions over one connection, while each resource is still requested individually. SYNC adopts Braid's model of versions and its `Version` and `Parents` fields within multipart results, and is intended to serve Braid resources: a client can catch up many resources with one SYNC request and then subscribe to them. SYNC's watching (Section 4.12) carries changes to many resources in one stream and delivers changes made together as one event; Braid's subscriptions are per resource. SYNC's atomic changes (Section 7) apply to several resources together; Braid's `PUT` applies to one, and Braid's merge types resolve concurrent edits to the same part of a resource within its history, while Section 7.3 merges at the server, from a change's base and the current version, without per-element history.
 
 **Mercure** [MERCURE]. A publish/subscribe hub delivering updates over Server-Sent Events, with resumption from a hub-wide event identifier. Resumption replays every event published since that identifier rather than returning the net change per resource, and requires a connection to the hub. A publisher can keep a transaction whole by publishing it as one event to the topics of every resource it changes; every subscriber to any of those topics then receives all of it, including changes to resources it does not watch. Section 8.4 measures both ways.
 
@@ -59,7 +59,7 @@ An earlier version of this proposal defined a new method; that design is not pur
 
 Goals: catch up any number of resources, of any media type, in one request; isolate failures per resource; allow results from one consistent state; deliver later changes as they happen, keeping changes made together together; change several resources atomically; allow the bulk of the data to be served by ordinary shared caches; reuse HTTP semantics rather than define new ones.
 
-Non-goals: merging concurrent edits to the same part of a resource without conflicts (merge types such as Braid's provide this); a version model beyond the requirements of Section 3.
+Non-goals: merging without a server, as peers that exchange edits directly do with merge types such as Braid's; a version model beyond the requirements of Section 3.
 
 ### 1.5. Notational Conventions
 
@@ -134,6 +134,7 @@ Accept: application/sync-result+json
 - `redirect` (OPTIONAL, boolean, default `false`): allows the server to respond with a redirect to a shared result (Section 4.9).
 - `next` (OPTIONAL, boolean, default `false`): asks for the URI of the next catch-up (Section 4.11).
 - `watch` (OPTIONAL, boolean, default `false`): asks the server to keep sending changes (Section 4.12).
+- `peer` (OPTIONAL, string): with `watch`, the client's name for itself, so that its own changes are not streamed back to it (Section 4.12).
 
 Members not defined here MUST be ignored.
 
@@ -253,7 +254,9 @@ Each event has the event type `sync`. Its data is a result document in the JSON 
 - with `"consistent": true`, MUST compute every event from one state of all requested resources, as for a consistent request (Section 4.7), and send `Sync-Consistent` in the response, so that changes made together are delivered together and the client never holds a combination that did not exist;
 - SHOULD send comment lines at intervals, so that intermediaries do not close a stream that is idle.
 
-When the stream ends, or the client cannot apply an event, the client sends the request again with the versions it holds and so receives the net change since. Event identifiers and `Last-Event-ID` are not used: the baselines of the request are the point of resumption. With `"links": true`, a server MAY send an event whose results are large as a link to a shared result: clients that receive the same change from the same versions receive the same link, so that a shared cache serves the content of the event to all of them.
+When the stream ends, or the client cannot apply an event, the client sends the request again with the versions it holds and so receives the net change since. Event identifiers and `Last-Event-ID` are not used: the baselines of the request are the point of resumption.
+
+A client that also changes the resources (Section 7) MAY name itself with `peer`, a string of 1 to 128 printable US-ASCII characters other than space, chosen at random with at least 64 bits of entropy, and send the same `peer` with its changes. When a server applies a change that carries the `peer` of a watch with the same credentials, it treats that watch's client as holding the versions in the change's response, which bring it current, and does not stream that change back to it: later events carry updates from those versions. A server MUST NOT do this for a change sent with other credentials, since one requester could otherwise keep another's client from seeing a change. Braid's `Peer` header field [BRAID] serves the same purpose. With `"links": true`, a server MAY send an event whose results are large as a link to a shared result: clients that receive the same change from the same versions receive the same link, so that a shared cache serves the content of the event to all of them.
 
 ---
 
@@ -341,24 +344,25 @@ A client changes several resources together by sending `POST` to the sync resour
 
 - `changes` (REQUIRED): an object whose member names are resource names (Section 2) and whose values are changes.
 - Each change has a `base`: the version the change was made from, or `null` to create a resource that does not exist. It has exactly one of: a patch, given by `format` (a patch format of Section 4.5) and `data`; a full representation, given by `type` and `data`, with `"encoding": "base64"` for media types that are neither JSON nor text, as in Section 5.1; or `"delete": true`, which requires a `base`.
-- `merge` (OPTIONAL, boolean, default `false`): allows the server to apply a change whose base is not the current version (Section 7.3).
+- `merge` (OPTIONAL, default `false`): `false`, `true`, or `"always"`. `true` allows the server to apply a change whose base is not the current version when the two do not overlap; `"always"` asks it to merge them in every case (Section 7.3).
 - `accept` (OPTIONAL): as in Section 4.2, for the updates in the response.
+- `peer` (OPTIONAL): the client's name for itself in its watches (Section 4.12).
 
 Content that is not valid JSON is rejected with `400`, and content that does not satisfy this section with `422`, as in Section 4.3.
 
 ### 7.2. Processing
 
-The server applies all of the changes or none of them. It applies them only if, for every change, the base is the current version of the resource (or is `null` and the resource does not exist), or `merge` is `true` and the change can be merged (Section 7.3). It applies them atomically: a consistent snapshot (Section 4.7) and every watcher (Section 4.12) observe all of them or none. The server assigns each changed resource a new version. Access control for each resource is that of a change to the resource by the same requester.
+The server applies all of the changes or none of them. It applies them only if, for every change, the base is the current version of the resource (or is `null` and the resource does not exist), or `merge` is `true` and the change can be merged, or `merge` is `"always"` (Section 7.3). It applies them atomically: a consistent snapshot (Section 4.7) and every watcher (Section 4.12) observe all of them or none. The server assigns each changed resource a new version. Access control for each resource is that of a change to the resource by the same requester.
 
 The response is `200 (OK)` when the changes were applied and `409 (Conflict)` when they were not, with a result per resource in the `results` member of a JSON result document (Section 5.1):
 
 | Status | Meaning | Present |
 |---|---|---|
-| 200 | Applied. | `from` (the base) and `to` (the new version, absent after a deletion); `rebased` and `update` (Section 7.3) |
+| 200 | Applied. | `from` (the base) and `to` (the new version, absent after a deletion); `rebased`, `update` and `overlapped` (Section 7.3) |
 | 403 | The requester may read the resource but not change it. | nothing else |
 | 404 | The resource does not exist, or the requester may not read it. | nothing else |
 | 409 | The change conflicts with a newer version, or its base is no longer retained. | `current`, `reason` |
-| 412 | The base is not the current version, and `merge` is not `true`. | `current` |
+| 412 | The base is not the current version, and `merge` is `false`. | `current` |
 | 422 | The change is invalid, or does not apply to its base. | `reason` |
 | 424 | Not applied, because another change could not be. | nothing else |
 
@@ -366,14 +370,24 @@ The response is `200 (OK)` when the changes were applied and `409 (Conflict)` wh
 
 ### 7.3. Merging Concurrent Changes
 
-With `"merge": true`, a change made from a base B to a resource whose current version is C is applied to C when it and the change from B to C, which the server computes, affect different parts of the representation:
+A change made from a base B to a resource whose current version is C is merged with the change from B to C, which the server computes.
+
+With `"merge": true`, the change is applied to C when the two affect different parts of the representation:
 
 - JSON representations, changed with JSON Patch or JSON Merge Patch: the parts are JSON Pointer [RFC6901] paths. Two changes conflict when a path that one changes equals, contains, or lies within a path that the other changes. All changes within one array conflict with each other, because positions within it shift.
 - Representations changed with splices (Section 6): the parts are ranges of the base. Two changes conflict when the ranges they replace overlap, or when one inserts strictly within a range that the other replaces. Insertions at the same position are both kept, the one already applied first.
 
 A server MAY merge a full representation whose base is not the current version as the change from its base to it, which the server computes; otherwise, and for a deletion whose base is not the current version, the change conflicts. A client that asks for merging SHOULD send patches. A conflict is reported with status `409`, and nothing is applied.
 
-When a change is applied after merging, its result has `"rebased": true` and an `update`: a patch (`format` and `data`) or a full representation (`type` and `data`, and `encoding` where needed) that brings the client's copy, its base with its own change applied, to the new version. The merged representation is determined by B, C, and the change, so every server produces the same result.
+With `"merge": "always"`, the server merges the two changes in every case, by these rules:
+
+- Sequences: text as code points, binary content as bytes, and JSON arrays. Each change deletes elements of B and inserts elements between them. The merge deletes every element of B that either change deletes and keeps every inserted element. Elements inserted at the same place by both changes are kept in order: those of the change from B to C first.
+- JSON values, member by member and recursively: a member that only one change changes takes that change's value, and a member that one change removes and the other does not change is removed. A value that both change is merged when both make it an object, or both an array, and when both replace the same element of an array; otherwise it takes the client's value, the later change.
+- A deletion of the resource, a representation whose media type differs from that of B or of C, or a full representation whose base the server no longer retains: the client's change is applied as if its base were C.
+
+The server infers each change as an edit of B: an edit that turns B into C, and one that turns B into the client's version. For text it SHOULD align lines, then words within changed lines, then code points within changed words, so that a word that one change replaces is kept whole; it SHOULD align JSON array elements by equality. A server MAY use any alignment: the merged representation is the server's, and the result tells the client what it is.
+
+When a change is applied after merging, its result has `"rebased": true` and an `update`: a patch (`format` and `data`) or a full representation (`type` and `data`, and `encoding` where needed) that brings the client's copy, its base with its own change applied, to the new version. With `"merge": true`, the merged representation is determined by B, C, and the change, so every server produces the same result. With `"merge": "always"`, the result also has `"overlapped": true` when both changes changed the same part of the representation, so that a client can show the outcome to the user. With `"merge": "always"`, a change conflicts (`409`) only when it is a patch whose base the server no longer retains, since the patch cannot be applied.
 
 ### 7.4. Repeating a Request
 
@@ -445,7 +459,7 @@ Results echo resource names from the request and can contain confidential data. 
 
 ### 9.9. Atomic Changes
 
-Atomic changes (Section 7) modify resources. Because `POST` requests of type `application/sync-changes+json` require a CORS preflight, a page from another origin cannot send one unless the server allows it; servers MUST NOT allow untrusted origins, and SHOULD require authentication that a page from another origin cannot attach on its own. A server MUST authorize each change as a change to that resource by the same requester, and MUST report a resource the requester may not read as absent (`404`), so that the statuses of a refused request do not reveal it. Idempotency keys (Section 7.4) MUST be scoped to the requester; otherwise one requester could obtain the response to another's request by guessing its key. Merging (Section 7.3) never applies a change to a part of a representation that changed since the client's base, so a client cannot overwrite a change it has not seen.
+Atomic changes (Section 7) modify resources. Because `POST` requests of type `application/sync-changes+json` require a CORS preflight, a page from another origin cannot send one unless the server allows it; servers MUST NOT allow untrusted origins, and SHOULD require authentication that a page from another origin cannot attach on its own. A server MUST authorize each change as a change to that resource by the same requester, and MUST report a resource the requester may not read as absent (`404`), so that the statuses of a refused request do not reveal it. Idempotency keys (Section 7.4) MUST be scoped to the requester; otherwise one requester could obtain the response to another's request by guessing its key. Merging with `"merge": true` (Section 7.3) never applies a change to a part of a representation that changed since the client's base, so a client cannot overwrite a change it has not seen. With `"merge": "always"` it can, as with an unconditional `PUT`, but only for a value that both changes changed, and the result reports it with `"overlapped": true`; a server MAY refuse `"always"` for resources where that is not acceptable, with `422`.
 
 ---
 
@@ -537,7 +551,7 @@ The body part fields of Section 5.2 are not HTTP fields and are not registered.
 3. **Unrecognized baselines.** Should the per-resource status align with the `432 (Version Not Found)` status of [BRAID-VERSIONS]?
 4. **Caching of QUERY responses.** Should this document define a canonical form of the request content to make caches' normalization more effective? Should it recommend a freshness lifetime for `303` responses to SYNC requests (Section 4.9), so that QUERY-aware caches also absorb the requests themselves?
 5. **Partial results.** Is omission sufficient, or is a continuation token needed?
-6. **Merge types.** Should a resource be able to declare a merge type [BRAID] that the server applies to concurrent changes instead of reporting the conflicts of Section 7.3?
+6. **Merge types.** Should a resource be able to declare a merge type [BRAID] that the server applies to concurrent changes in place of the rules of Section 7.3? Should the text alignment of Section 7.3 be specified exactly, so that every server merges alike?
 7. **Watching.** Server-Sent Events are widely supported; should a multipart stream, as in [EVENTS-QUERY], also be defined?
 8. **Venue.** HTTPAPI or HTTPBIS.
 
@@ -558,7 +572,8 @@ The proposal posted on 2026-10-05 defined a new method, SYNC. Discussion on the 
 - Shared results through `303 (See Other)` (Section 4.9).
 - Next URIs (Section 4.11) and watching (Section 4.12).
 - The smallest patch among the accepted formats (Section 4.5).
-- Atomic changes to several resources, with merging of concurrent changes (Section 7).
+- Atomic changes to several resources, with merging of concurrent changes (Section 7): `"merge": true` for changes to different parts, `"merge": "always"` for every concurrent change.
+- `peer`, so that a client's own changes are not streamed back to it (Section 4.12).
 - Scope, resource names, and per-resource authorization defined.
 - Interaction with caching, conditional and range requests, and result URIs defined.
 - Errors as problem details, aligned with Section 2.1 of [RFC10008].

@@ -1,10 +1,13 @@
 'use strict';
 
 const { demoStore } = require('./version-store');
-const { buildUpdate, representationBytes } = require('./formats');
+const { buildUpdate, representationBytes, DEFAULT_ACCEPT } = require('./formats');
 const { canonical, sameVersion, versionKey, isVersion } = require('./versions');
 
 const MAX_RESOURCES = 100;
+
+// A client's name for itself in watches and writes (Sections 4.12 and 7.1).
+const isPeer = p => typeof p === 'string' && /^[\x21-\x7E]{1,128}$/.test(p);
 
 // A store answers two questions, synchronously or by promise:
 //   getCurrent(resource, context)          -> { version, type, data } | null
@@ -39,13 +42,24 @@ function memoizedUpdate(store, resource, base, current, accept) {
     stats.reused++;
     return hit;
   }
-  const update = buildUpdate({ ...base, type: typeOf(base) }, { ...current, type: typeOf(current) }, accept);
-  stats.computed++;
+  // An update a write produced (rememberUpdate) serves every client that accepts its format.
+  const known = memo.get(`${prefix}known`);
+  const update = known && (accept || DEFAULT_ACCEPT).includes(known.format) && Buffer.byteLength(JSON.stringify(known.data)) < representationBytes({ ...current, type: typeOf(current) }).length
+    ? known
+    : buildUpdate({ ...base, type: typeOf(base) }, { ...current, type: typeOf(current) }, accept);
+  if (update !== known) stats.computed++;
   remember(memo, key, update);
   // Asking for the chosen format alone yields the same patch: a link to it is then
   // served from this entry.
   if (update.format) remember(memo, prefix + update.format, update);
   return update;
+}
+
+// Records an update between two versions that is already known (a merge
+// produced it), so that it is not computed by comparing the versions.
+function rememberUpdate(store, resource, from, to, update) {
+  if (!memos.has(store)) memos.set(store, new Map());
+  remember(memos.get(store), `${resource}\n${versionKey(from)}\n${versionKey(to)}\nknown`, update);
 }
 
 function remember(memo, key, value) {
@@ -189,5 +203,5 @@ async function resolvePlanned(plans, { store = defaultStore, context = {}, accep
 
 module.exports = {
   computeResults, planResults, materializeAll, resolveLink, resolvePlanned,
-  defaultStore, MAX_RESOURCES, stats,
+  defaultStore, MAX_RESOURCES, isPeer, rememberUpdate, stats,
 };

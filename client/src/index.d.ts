@@ -85,6 +85,8 @@ export interface NextState {
 export type SyncClientState = Record<string, StoredEntry | NextState>;
 
 export interface SyncClientOptions extends Omit<SyncFetchOptions, 'signal'> {
+  /** This client's name in watches and writes, so its own changes are not streamed back to it. Default: random; null sends none. */
+  peer?: string | null;
   /** State previously returned by client.toJSON(), to resume with patches (and the next URI). */
   state?: SyncClientState;
 }
@@ -121,10 +123,11 @@ export class SyncClient<T = Value> {
   watch(resources?: string[], options?: WatchOptions<T>): WatchHandle;
   /**
    * Changes several resources atomically: every change is applied, or none. The client sends the smallest
-   * patch from the version it holds. With merge, the server rebases changes made from an older version when
-   * they touch different parts. Throws SyncError (with `results`) when the changes were not applied.
+   * patch from the version it holds. With merge: true, the server rebases changes made from an older version
+   * when they touch different parts; with merge: 'always', it merges every concurrent change and never
+   * reports a conflict. Throws SyncError (with `results`) when the changes were not applied.
    */
-  write(changes: Record<string, WriteChange<T>>, options?: { merge?: boolean; signal?: AbortSignal }): Promise<WriteOutcome>;
+  write(changes: Record<string, WriteChange<T>>, options?: { merge?: boolean | 'always'; signal?: AbortSignal }): Promise<WriteOutcome>;
   /** With consistent: true, throws SyncError unless the server confirms a consistent snapshot. */
   sync(resources?: string[], options?: { signal?: AbortSignal; consistent?: boolean }): Promise<SyncOutcome<T>>;
   get(resource: string): T | undefined;
@@ -146,7 +149,7 @@ export class SyncError extends Error {
 export type WriteChange<T = Value> = { value: T; type?: string } | { delete: true };
 
 export type WriteResult =
-  | { status: 200; from: Version | null; to?: Version; rebased?: true; update?: { format: PatchFormat; data: unknown } | { type: string; data: unknown; encoding?: 'base64' } }
+  | { status: 200; from: Version | null; to?: Version; rebased?: true; overlapped?: true; update?: { format: PatchFormat; data: unknown } | { type: string; data: unknown; encoding?: 'base64' } }
   | { status: 404 | 424 | 403 }
   | { status: 409; current?: Version; reason?: string }
   | { status: 412; current: Version }
@@ -156,6 +159,8 @@ export interface WriteOutcome {
   results: Record<string, WriteResult>;
   /** Resources the server merged with newer changes; the client now holds the merged values. */
   rebased: string[];
+  /** With merge: 'always', resources where both changes changed the same part. */
+  overlapped: string[];
 }
 
 export class BaselineMap {
