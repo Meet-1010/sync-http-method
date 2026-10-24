@@ -41,6 +41,7 @@ SYNC is a query format, identified by the media type `application/sync-baseline+
 - **next URIs**: in every response, the URI of the client's next catch-up, which clients in the same state share and shared caches can answer (Section 4.11);
 - **watching**: a stream of the net changes to many resources, with changes made together delivered together (Section 4.12);
 - **collections**: members that a client does not know by name, sent with the collection, from the same state (Section 4.13);
+- **history**: every version between a baseline and the current one, when the client needs each (Section 4.14);
 - a **JSON** and a **multipart** result format (Section 5);
 - **atomic changes** to several resources, with a precondition per resource, and merging of concurrent changes: of changes to different parts, or of every change (Section 7).
 
@@ -138,6 +139,7 @@ Accept: application/sync-result+json
 - `peer` (OPTIONAL, string): with `watch`, the client's name for itself, so that its own changes are not streamed back to it (Section 4.12).
 - `expand` (OPTIONAL): an array of requested resources that are collections, whose members the client also wants (Section 4.13).
 - `compact` (OPTIONAL, boolean, default `false`): asks for compact results in the JSON format (Section 5.1).
+- `history` (OPTIONAL, boolean, default `false`): asks for every version between each baseline and the current one (Section 4.14).
 - `unchanged` (OPTIONAL, boolean, default `true`): with `false`, the server omits the result of each resource that did not change for the client: status `304`, or status `404` for a baseline of `null`. A requested resource without a result is then unchanged. This applies equally to next URIs, shared results and watches for the request.
 
 Members not defined here MUST be ignored.
@@ -271,6 +273,10 @@ For each collection in `expand`, the server adds a result, as for baseline `null
 A server MAY bound the results added to one response, and indicates with `Sync-Delta-Complete: ?0` (Section 4.10) that it omitted some; the client requests the members it lacks by name. A next URI (Section 4.11) and a shared result (Section 4.9) for a request with `expand` cover the members that its results include, and a `GET` of a next URI expands the same collections. A watch (Section 4.12) follows the membership: when a collection changes, its new members are sent in full in the same event, members that left are no longer watched, and a member named before it exists is sent when it is created.
 
 Adding a member and listing it in its collection in one atomic change (Section 7) makes both visible together. With `"merge": "always"` (Section 7.3), members that clients add to a collection array concurrently are all kept.
+
+### 4.14. History
+
+A client that needs every version, not only the net change (for an audit log, for undo, or to apply each change in turn), sends `"history": true`. For a resource whose result is an update from a baseline the server retains, a server that retains the versions between the baseline and the current version MAY include them: the result has an `updates` member, an array with one entry per version after the baseline, oldest first, each an update from the previous version (`from`, `to`, `format` and `data`) or a full representation (`from` `null`, `to`, `type` and `data`), as in Section 5.1. The last entry's `to` is the result's `to`. The client applies the entries in order. A server that cannot list the versions, or for which they do not form one sequence (for example because the resource was removed in between), sends the net update. History is defined for the JSON result format; a server does not respond to such a request with a shared result (Section 4.9), and watches with `"history": true` send every version in each event, even when they combine several changes into one event.
 
 ---
 
@@ -590,7 +596,8 @@ The proposal posted on 2026-10-05 defined a new method, SYNC. Discussion on the 
 - The smallest patch among the accepted formats (Section 4.5).
 - Atomic changes to several resources, with merging of concurrent changes (Section 7): `"merge": true` for changes to different parts, `"merge": "always"` for every concurrent change.
 - `peer`, so that a client's own changes are not streamed back to it (Section 4.12).
-- Collections (Section 4.13): members a client does not know by name come with the collection, in one request, and watches follow membership.
+- Collections (Section 4.13): members a client does not know by name come with the collection, in one request, and watches follow membership; a collection that names its members' versions is one baseline for all of them.
+- History (Section 4.14), compact results (Section 5.1), and the omission of unchanged results (`unchanged`).
 - Scope, resource names, and per-resource authorization defined.
 - Interaction with caching, conditional and range requests, and result URIs defined.
 - Errors as problem details, aligned with Section 2.1 of [RFC10008].

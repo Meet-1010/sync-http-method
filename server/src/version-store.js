@@ -116,6 +116,17 @@ function createMemoryStore({ maxVersions = Infinity } = {}) {
       const key = versionKey(version);
       return list.find(v => !v.deleted && v.seq <= upTo && versionKey(v.version) === key) || null;
     },
+    // The versions after `version`, oldest first, up to the current one; null if
+    // `version` is not kept or the resource was removed since.
+    versionsAfter(resource, version) {
+      const list = histories.get(resource);
+      if (!list) return null;
+      const key = versionKey(version);
+      const i = list.findIndex(v => !v.deleted && v.seq <= upTo && versionKey(v.version) === key);
+      if (i === -1) return null;
+      const after = list.slice(i + 1).filter(v => v.seq <= upTo);
+      return after.some(v => v.deleted) ? null : after;
+    },
   });
 
   const live = view(Infinity);
@@ -127,6 +138,7 @@ function createMemoryStore({ maxVersions = Infinity } = {}) {
     write,
     getCurrent: live.getCurrent,
     getVersion: live.getVersion,
+    versionsAfter: live.versionsAfter,
     getCurrentVersion: live.getCurrent,
     snapshot: () => view(seq),
     subscribe(listener) {

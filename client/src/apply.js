@@ -71,9 +71,21 @@ function fullValue(result) {
 // caller's state untouched, when a patch does not start from the version the
 // client holds (stale, replayed or cached response) or cannot be applied.
 // A result with from === null is a full representation.
-function applyResult(localValue, localVersion, result) {
+function applyResult(localValue, localVersion, result, onStep) {
   if (result.status === 304) return localValue;
   if (result.status !== 200) throw new Error(`Cannot apply result with status ${result.status}`);
+  if (Array.isArray(result.updates)) {
+    // History: each intermediate update in order (onStep sees every version).
+    let value = localValue;
+    let version = localVersion;
+    for (const step of result.updates) {
+      value = applyResult(value, version, { status: 200, ...step });
+      version = step.to;
+      onStep?.(version, value);
+    }
+    if (!sameVersion(version, result.to)) throw new Error('History does not end at the result\'s version');
+    return value;
+  }
   if (result.from === null || result.from === undefined) return fullValue(result);
 
   if (!sameVersion(result.from, localVersion)) {

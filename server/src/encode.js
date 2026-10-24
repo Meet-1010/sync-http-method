@@ -68,6 +68,15 @@ function impliedFormat(accept, mediaType) {
 function wireResult(r, compact = null) {
   if (r.status !== 200) return r.status === 304 ? { status: 304, to: r.to } : { status: r.status };
   const out = compact ? { from: r.from, to: r.to } : { status: 200, from: r.from, to: r.to };
+  if (r.updates) {
+    // History (Section 4.14): every intermediate update, applied in order.
+    out.updates = r.updates.map(u => {
+      const step = wireResult({ status: 200, ...u }, compact);
+      delete step.status;
+      return step;
+    });
+    return out;
+  }
   if (r.format) { if (!compact || r.format !== impliedFormat(compact.accept, r.mediaType)) out.format = r.format; }
   else out.type = r.type;
   if (r.href) out.href = r.href;

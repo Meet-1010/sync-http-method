@@ -24,6 +24,8 @@ export interface SyncStoreView<T = unknown> {
   getCurrent(resource: string, context: SyncContext): StoredVersion<T> | null | Promise<StoredVersion<T> | null>;
   /** Return null when that version is no longer kept; the client then receives the full representation. */
   getVersion(resource: string, version: Version, context: SyncContext): StoredVersion<T> | null | Promise<StoredVersion<T> | null>;
+  /** Optional, for "history": true: the versions after `version`, oldest first, up to the current one; null if unknown. */
+  versionsAfter?(resource: string, version: Version, context: SyncContext): StoredVersion<T>[] | null | Promise<StoredVersion<T>[] | null>;
 }
 
 /** Everything SYNC needs from your data layer. Methods may be async. */
@@ -102,6 +104,7 @@ export function createSyncServer(options?: { app?: RequestListener; store?: Sync
 export interface MemoryStore<T = unknown> {
   getCurrent(resource: string): StoredVersion<T> | null;
   getVersion(resource: string, version: Version): StoredVersion<T> | null;
+  versionsAfter(resource: string, version: Version): StoredVersion<T>[] | null;
   snapshot(): SyncStoreView<T>;
   /** Adds a version of one resource. */
   addVersion(resource: string, version: Version, data: T, type?: string): void;

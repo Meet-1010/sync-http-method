@@ -307,36 +307,38 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
     // Collections that changed are expanded: members the client does not yet have
     // are added, in full, and the watch follows the new membership (sendEvent).
     const expand = w.expand && w.expand.filter(c => subset.includes(c));
-    const { planned, memberships } = await planResults(baselines, { recover: request.recover !== false, consistent: w.consistent, store, context: w.context, expand, held: w.watched, isName: isResourceName });
+    const { planned, memberships } = await planResults(baselines, { recover: request.recover !== false, consistent: w.consistent, store, context: w.context, expand, held: w.watched, isName: isResourceName, history: request.history === true });
     // The first event confirms every resource (with "unchanged": false, only those
     // that changed, and it is sent even when none did); later events carry changes.
     const changed = everything ? reported(planned, request) : planned.filter(({ resource, plan }) => plan.status !== 304 && !(plan.status === 404 && held.get(resource) === null));
     if (!changed.length && !everything) return null;
     // An event's content is determined by the versions it connects and the options,
-    // so one encoding serves every watcher that receives it.
-    const asLink = !!w.eventLinks && shared;
+    // so one encoding serves every watcher that receives it: the whole frame, as
+    // octets, is written to each.
+    const asLink = !!w.eventLinks && shared && request.history !== true;
     const compact = request.compact === true ? { accept } : null;
     const key = JSON.stringify([changed.map(({ resource, plan }) => [resource, plan]), accept, asLink, !!w.linkOptions, !!compact]);
-    let data = events.get(key);
-    if (data === undefined) {
-      data = encodeJson(materializeAll(changed, { store, accept, links: w.eventLinks ? null : w.linkOptions }), compact).toString('utf8');
+    let frame = events.get(key);
+    if (frame === undefined) {
+      let data = encodeJson(materializeAll(changed, { store, accept, links: w.eventLinks ? null : w.linkOptions }), compact).toString('utf8');
       if (asLink && Buffer.byteLength(data) >= w.eventLinks.minBytes) {
         const href = w.eventLinks.shared.href(sharedPayload(changed, JSON_RESULT, { ...request, links: false, next: false }, accept, ''));
         if (href.length <= w.eventLinks.shared.maxUriLength) data = JSON.stringify({ href });
       }
-      events.set(key, data);
+      frame = Buffer.from(`event: sync\ndata: ${data}\n\n`);
+      events.set(key, frame);
       if (events.size > EVENT_MEMO_ENTRIES) events.delete(events.keys().next().value);
     }
-    return { changed, data, memberships };
+    return { changed, frame, memberships };
   }
 
   // Records what watcher `w` now holds and writes the event; `w` stays busy until
   // the event is written.
-  function sendEvent(w, { changed, data, memberships }) {
+  function sendEvent(w, { changed, frame, memberships }) {
     if (w.closed) return;
     for (const { resource, plan } of changed) w.held.set(resource, plan.status === 200 || plan.status === 304 ? plan.to : null);
     if (memberships?.size) followMembers(w, memberships);
-    w.write(`event: sync\ndata: ${data}\n\n`).then(() => release(w));
+    w.write(frame).then(() => release(w));
   }
 
   // Watches the current members of the expanded collections (and what was

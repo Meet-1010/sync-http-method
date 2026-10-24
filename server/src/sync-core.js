@@ -86,7 +86,7 @@ function checked(rep, method) {
 //   { status: 200, from, to, baseline? }   from: the patch's baseline, or null
 // plus the representations read, so the update can follow without reading again.
 
-async function planOne(view, resource, baseline, { recover, context }) {
+async function planOne(view, resource, baseline, { recover, context, history = false }) {
   const current = checked(await view.getCurrent(resource, context), 'getCurrent');
   // `held`: the client had a version, so the 404 is a change for it.
   if (!current) return { plan: baseline === null ? { status: 404 } : { status: 404, held: true } };
@@ -98,13 +98,35 @@ async function planOne(view, resource, baseline, { recover, context }) {
     if (!recover) return { plan: { status: 409 } };
     return { plan: { status: 200, from: null, to, baseline: 'unrecognized' }, current };
   }
+  // With history, every version between the baseline and the current one, when the
+  // store can list them.
+  if (history && base && typeof view.versionsAfter === 'function') {
+    const chain = await view.versionsAfter(resource, baseline, context);
+    if (Array.isArray(chain) && chain.length > 1 && sameVersion(chain[chain.length - 1].version, current.version)) {
+      return { plan: { status: 200, from: canonical(base.version), to, steps: chain.length }, base, current, chain };
+    }
+  }
   return { plan: { status: 200, from: base ? canonical(base.version) : null, to }, base, current };
 }
 
 // ── Step 2: the update ────────────────────────────────────────────────────────
 
-function materialize(store, resource, { plan, base, current }, accept, links) {
+function materialize(store, resource, { plan, base, current, chain }, accept, links) {
   if (plan.status !== 200) return plan;
+  if (chain) {
+    // One update per version, in order: a patch, or the representation when no
+    // accepted patch is smaller.
+    const updates = [];
+    let prev = base;
+    for (const next of chain) {
+      const u = memoizedUpdate(store, resource, prev, next, accept);
+      updates.push(u.full
+        ? { from: null, to: canonical(next.version), type: typeOf(next), full: next }
+        : { from: canonical(prev.version), to: canonical(next.version), format: u.format, patch: u.data, mediaType: typeOf(next) });
+      prev = next;
+    }
+    return { status: 200, from: plan.from, to: plan.to, updates, mediaType: typeOf(current) };
+  }
   if (base) {
     const update = memoizedUpdate(store, resource, base, current, accept);
     if (!update.full) {
@@ -171,12 +193,12 @@ membersOf.version = (rep, member) => {
 // requester may not read) are left out. `complete` is false
 // when members were left out to stay within MAX_RESULTS; `memberships` maps each
 // expanded collection that was read to its members.
-async function planResults(baselines, { recover = true, store = defaultStore, context = {}, consistent = false, expand = null, held = null, isName = () => true } = {}) {
+async function planResults(baselines, { recover = true, store = defaultStore, context = {}, consistent = false, expand = null, held = null, isName = () => true, history = false } = {}) {
   const snapshotted = consistent && typeof store.snapshot === 'function';
   const view = snapshotted ? await store.snapshot(context) : store;
   const entries = Object.entries(baselines);
   const plans = await Promise.all(entries.map(([resource, baseline]) =>
-    planOne(view, resource, baseline, { recover, context })));
+    planOne(view, resource, baseline, { recover, context, history })));
   const planned = entries.map(([resource], i) => ({ resource, ...plans[i] }));
   let complete = true;
   const memberships = new Map();

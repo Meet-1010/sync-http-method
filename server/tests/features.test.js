@@ -1834,6 +1834,81 @@ describe('Collections (expand)', () => {
   });
 });
 
+// ─── History: every version between the baseline and the current one ─────────
+
+describe('History ("history": true)', () => {
+  let srv, store;
+  const doc = n => ({ n, pad: 'p'.repeat(300) });
+  const tick = (ms = 30) => new Promise(r => setTimeout(r, ms));
+  beforeEach(async () => {
+    store = createMemoryStore({ maxVersions: 6 });
+    for (let v = 1; v <= 4; v++) store.addVersion('/a', `a${v}`, doc(v));
+    srv = await serve(store, { heartbeatMs: 40 });
+  });
+  afterEach(() => srv.close());
+
+  test('A result carries one update per version, in order; applied in turn they give every version', async () => {
+    const r = json(await query(srv.url, { baselines: { '/a': 'a1' }, history: true }));
+    const res = r.results['/a'];
+    expect(res).toMatchObject({ status: 200, from: 'a1', to: 'a4' });
+    expect(res.updates.map(u => [u.from, u.to])).toEqual([['a1', 'a2'], ['a2', 'a3'], ['a3', 'a4']]);
+    const seen = [];
+    expect(applyResult(doc(1), 'a1', res, (v, value) => seen.push([v, value.n]))).toEqual(doc(4));
+    expect(seen).toEqual([['a2', 2], ['a3', 3], ['a4', 4]]);
+    // One step: an ordinary result.
+    expect(json(await query(srv.url, { baselines: { '/a': 'a3' }, history: true })).results['/a']).not.toHaveProperty('updates');
+  });
+
+  test('Without the history, the result is the net update: a store that cannot list versions, a removal since, a baseline not kept, multipart', async () => {
+    const plain = { getCurrent: r => store.getCurrent(r), getVersion: (r, v) => store.getVersion(r, v) };
+    const p = await serve(plain);
+    try {
+      expect(json(await query(p.url, { baselines: { '/a': 'a1' }, history: true })).results['/a']).toMatchObject({ from: 'a1', to: 'a4', format: expect.any(String) });
+    } finally { await p.close(); }
+    store.addVersion('/b', 'b1', doc(1));
+    store.remove('/b');
+    store.addVersion('/b', 'b2', doc(2));
+    store.addVersion('/b', 'b3', doc(3));
+    expect(json(await query(srv.url, { baselines: { '/b': 'b1' }, history: true })).results['/b']).not.toHaveProperty('updates');
+    for (let v = 5; v <= 9; v++) store.addVersion('/a', `a${v}`, doc(v));
+    expect(json(await query(srv.url, { baselines: { '/a': 'a1' }, history: true })).results['/a']).toMatchObject({ from: null, to: 'a9' });
+    const mp = await query(srv.url, { baselines: { '/a': 'a5' }, history: true }, { Accept: 'multipart/mixed' });
+    expect(mp.headers.get('content-type')).toMatch(/^multipart\/mixed/);
+    expect(parseMultipartResults(mp.bytes, mp.headers.get('content-type')).results['/a']).toMatchObject({ status: 200, from: 'a5', to: 'a9' });
+  });
+
+  test('A version whose patch would not be smaller, or whose media type changed, is a full step', async () => {
+    store.addVersion('/a', 'a5', 'now text\n', 'text/plain');
+    const res = json(await query(srv.url, { baselines: { '/a': 'a3' }, history: true, compact: true })).results['/a'];
+    expect(res.updates[0]).toEqual({ from: 'a3', to: 'a4', data: expect.any(Array) }); // compact: the format is implied
+    expect(res.updates[1]).toEqual({ from: null, to: 'a5', type: 'text/plain', data: 'now text\n' });
+  });
+
+  test('A watch with history sends every version, even when changes are combined into one event', async () => {
+    const controller = new AbortController();
+    const res = await fetch(srv.url, { method: 'QUERY', headers: { 'Content-Type': 'application/sync-baseline+json', Accept: 'text/event-stream' }, body: JSON.stringify({ baselines: { '/a': 'a4' }, watch: true, history: true }), signal: controller.signal });
+    const reader = res.body.getReader();
+    let text = '';
+    const pump = (async () => { try { for (;;) { const { value, done } = await reader.read(); if (done) return; text += new TextDecoder().decode(value); } } catch {} })();
+    await tick();
+    store.addVersion('/a', 'a5', doc(5));
+    store.addVersion('/a', 'a6', doc(6));
+    store.addVersion('/a', 'a7', doc(7));
+    await tick();
+    controller.abort();
+    await pump;
+    const events = text.split('\n\n').filter(b => b.startsWith('event: sync')).map(b => JSON.parse(b.split('\n').find(l => l.startsWith('data: ')).slice(6)).results['/a']);
+    expect(events.at(-1).updates.map(u => u.to)).toEqual(['a5', 'a6', 'a7']);
+  });
+
+  test('client.sync with history reports every version it passed through', async () => {
+    const client = createSyncClient(srv.url, { history: true, state: { '/a': { version: 'a1', value: doc(1) } } });
+    const out = await client.sync(['/a']);
+    expect(out.history['/a'].map(h => [h.version, h.value.n])).toEqual([['a2', 2], ['a3', 3], ['a4', 4]]);
+    expect(client.get('/a')).toEqual(doc(4));
+  });
+});
+
 // ─── Atomic changes to several resources ────────────────────────────────────
 
 describe('Atomic writes (application/sync-changes+json)', () => {

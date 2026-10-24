@@ -56,6 +56,10 @@ export interface SyncFetchOptions {
   expand?: string[];
   /** false: no results for resources that did not change (SyncClient's default); a resource without a result is unchanged. */
   unchanged?: boolean;
+  /** Compact results: status 200 and implied patch formats left out (SyncClient's default). */
+  compact?: boolean;
+  /** Every version between each baseline and the current one, when the server keeps them (SyncOutcome.history). */
+  history?: boolean;
   headers?: Record<string, string>;
   signal?: AbortSignal;
 }
@@ -102,6 +106,8 @@ export interface SyncOutcome<T = Value> {
   values: Record<string, T>;
   changed: string[];
   removed: string[];
+  /** With history: every version each resource passed through, oldest first. */
+  history?: Record<string, { version: Version; value: T }[]>;
 }
 
 export interface WatchOptions<T = Value> {

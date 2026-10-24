@@ -135,6 +135,7 @@ function nextPayload(planned, resultType, request, accept) {
     ...(request.expand ? { e: request.expand } : {}),
     ...(request.unchanged === false ? { u: 0 } : {}),
     ...(request.compact === true ? { k: 1 } : {}),
+    ...(request.history === true ? { h: 1 } : {}),
     m: resultType === JSON_RESULT ? 'j' : 'm',
     a: accept || null,
     rc: request.recover !== false,
@@ -155,6 +156,7 @@ const requestOf = payload => ({
   ...(payload.e ? { expand: payload.e } : {}),
   ...(payload.u === 0 ? { unchanged: false } : {}),
   ...(payload.k === 1 ? { compact: true } : {}),
+  ...(payload.h === 1 ? { history: true } : {}),
 });
 
 // The Sync-Next field for these results, or nothing when the URI would be too long.
@@ -199,7 +201,7 @@ function parseRequest(bodyStr, headers) {
   if (accept !== undefined && (!Array.isArray(accept) || !accept.every(a => typeof a === 'string'))) {
     return { error: problem(422, 'accept must be an array of media types') };
   }
-  for (const flag of ['recover', 'consistent', 'links', 'redirect', 'next', 'watch', 'unchanged', 'compact']) {
+  for (const flag of ['recover', 'consistent', 'links', 'redirect', 'next', 'watch', 'unchanged', 'compact', 'history']) {
     if (request[flag] !== undefined && typeof request[flag] !== 'boolean') return { error: problem(422, `${flag} must be a boolean`) };
   }
   if (request.peer !== undefined && !isPeer(request.peer)) return { error: problem(422, 'peer must be 1 to 128 printable ASCII characters, without spaces') };
@@ -224,6 +226,8 @@ async function respond(request, resultType, { store, context, links }) {
     consistent: request.consistent === true,
     expand: request.expand,
     isName: isResourceName,
+    // History is a feature of the JSON result format.
+    history: request.history === true && resultType === JSON_RESULT,
     store,
     context,
   });
@@ -238,7 +242,7 @@ async function respond(request, resultType, { store, context, links }) {
 
   // The results as a resource of their own, which every client sending the same
   // request against the same state is redirected to, and shared caches can store.
-  if (request.redirect === true && links?.shared) {
+  if (request.redirect === true && links?.shared && request.history !== true) {
     const location = links.shared.href(sharedPayload(planned, resultType, request, accept, consistentField, complete));
     if (location.length <= links.shared.maxUriLength) return { status: 303, headers: { Location: location }, body: null };
   }

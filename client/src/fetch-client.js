@@ -67,7 +67,7 @@ async function resolveLinks(results, baseUrl, fetchImpl, headers, signal) {
 //            Sync-Consistent response field).
 async function syncFetch(url, baselines, {
   fetch: fetchImpl = globalThis.fetch, transport = 'auto', result = 'json',
-  accept, recover, consistent, links, redirect, next, expand, unchanged, compact, headers, signal,
+  accept, recover, consistent, links, redirect, next, expand, unchanged, compact, history, headers, signal,
 } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('No fetch implementation available; pass { fetch }');
   if (!ACCEPT[result]) throw new Error(`Unknown result format ${result}`);
@@ -82,6 +82,7 @@ async function syncFetch(url, baselines, {
   if (expand?.length) payload.expand = expand;
   if (unchanged === false) payload.unchanged = false;
   if (compact) payload.compact = true;
+  if (history) payload.history = true;
   const body = JSON.stringify(payload);
   const { redirect: _, ...direct } = payload;
 
@@ -228,7 +229,9 @@ class SyncClient {
 
   // Applies a result document's results; returns the resources that could not be
   // applied (to ask for again from scratch) and records what changed or went away.
-  applyResults(results, changed = [], removed = []) {
+  // With history ({}), every intermediate version of each resource is recorded:
+  // history[resource] = [{ version, value }, ...], oldest first.
+  applyResults(results, changed = [], removed = [], history = null) {
     const retry = [];
     for (const [resource, received] of Object.entries(results)) {
       const result = this.expandCompact(received, this.entries.get(resource)?.type);
@@ -240,8 +243,11 @@ class SyncClient {
       if (result.status !== 200) { retry.push(resource); continue; }
       const held = this.entries.get(resource);
       try {
-        const value = applyResult(held?.value, held?.version ?? null, result);
-        this.entries.set(resource, { version: result.to, type: result.type || held?.type || 'application/json', value });
+        const steps = [];
+        const value = applyResult(held?.value, held?.version ?? null, result, (version, v) => steps.push({ version, value: v }));
+        const type = result.type || result.updates?.findLast(u => u.type)?.type || held?.type || 'application/json';
+        this.entries.set(resource, { version: result.to, type, value });
+        if (history) (history[resource] ||= []).push(...(steps.length ? steps : [{ version: result.to, value }]));
         if (!changed.includes(resource)) changed.push(resource);
       } catch {
         retry.push(resource);
@@ -270,9 +276,9 @@ class SyncClient {
     }
     const stop = controller.signal;
     const values = () => Object.fromEntries(names().filter(r => this.entries.has(r)).map(r => [r, this.entries.get(r).value]));
-    const report = (changed, removed, before) => {
+    const report = (changed, removed, before, history) => {
       if (before) this.dropFormerMembers(before, expand, keep, removed);
-      if (changed.length || removed.length) onChange?.({ values: values(), changed, removed });
+      if (changed.length || removed.length) onChange?.({ values: values(), changed, removed, ...(history ? { history } : {}) });
     };
 
     const run = async () => {
@@ -331,6 +337,7 @@ class SyncClient {
     if (expand?.length) payload.expand = expand;
     if (this.options.unchanged === false) payload.unchanged = false;
     if (this.options.compact) payload.compact = true;
+    if (this.options.history) payload.history = true;
     const init = method => ({
       method,
       headers: { 'Content-Type': SYNC_TYPE, Accept: `text/event-stream, ${RESULT_TYPE};q=0.5`, ...headers },
@@ -371,9 +378,10 @@ class SyncClient {
       const changed = [];
       const removed = [];
       const before = this.heldMembers(expand);
-      const retry = this.applyResults(body.results, changed, removed);
+      const history = this.options.history ? {} : null;
+      const retry = this.applyResults(body.results, changed, removed, history);
       for (const r of retry) this.entries.delete(r);
-      report(changed, removed, before);
+      report(changed, removed, before, history);
       return 'results';
     }
 
@@ -417,8 +425,9 @@ class SyncClient {
         const changed = [];
         const removed = [];
         const before = this.heldMembers(expand);
-        const retry = this.applyResults(doc.results, changed, removed);
-        report(changed, removed, before);
+        const history = this.options.history ? {} : null;
+        const retry = this.applyResults(doc.results, changed, removed, history);
+        report(changed, removed, before, history);
         if (retry.length) {
           // The server now assumes versions this client does not hold. Ask again:
           // a link that could not be fetched (status 0) is fine to ask for again
@@ -515,10 +524,21 @@ class SyncClient {
   expandCompact(result, heldType) {
     if (result.status !== undefined || !('to' in result)) return result;
     const out = { status: 200, ...result };
-    if (out.from !== null && out.from !== undefined && !out.format && !out.type) {
+    const implied = type => {
       const list = this.options.accept?.length ? this.options.accept.map(a => a.toLowerCase()) : [JSON_PATCH, SPLICE];
-      const applies = isJsonMediaType(heldType || 'application/json') ? [JSON_PATCH, MERGE_PATCH] : [SPLICE];
-      out.format = list.find(f => applies.includes(f));
+      const applies = isJsonMediaType(type || 'application/json') ? [JSON_PATCH, MERGE_PATCH] : [SPLICE];
+      return list.find(f => applies.includes(f));
+    };
+    if (out.updates) {
+      // Each step's format follows the media type it applies to.
+      let type = heldType;
+      out.updates = out.updates.map(u => {
+        const step = u.from !== null && u.from !== undefined && !u.format && !u.type ? { ...u, format: implied(type) } : u;
+        if (u.type) type = u.type;
+        return step;
+      });
+    } else if (out.from !== null && out.from !== undefined && !out.format && !out.type) {
+      out.format = implied(heldType);
     }
     return out;
   }
@@ -566,6 +586,7 @@ class SyncClient {
     const list = [...new Set([...requested, ...[...before].filter(m => !implied.has(m))])];
     const changed = [];
     const removed = [];
+    const history = this.options.history ? {} : null;
 
     const apply = res => {
       if (consistent && res.status < 300 && res.headers.get('sync-consistent') !== '?1') {
@@ -573,7 +594,7 @@ class SyncClient {
       }
       if (res.status === 204) return [];
       if (res.status !== 200) throw new SyncError(res.status, res.body);
-      return this.applyResults(res.body.results, changed, removed);
+      return this.applyResults(res.body.results, changed, removed, history);
     };
 
     const request = (names, overrides = {}) => {
@@ -641,7 +662,7 @@ class SyncClient {
 
     const values = {};
     for (const r of new Set([...requested, ...this.heldMembers(expand)])) if (this.entries.has(r)) values[r] = this.entries.get(r).value;
-    return { values, changed, removed };
+    return { values, changed, removed, ...(history ? { history } : {}) };
   }
 }
 
