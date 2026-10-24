@@ -194,9 +194,13 @@ describe('Plain Express app (no raw-TCP front)', () => {
     expect(res.body.results['/doc']).toMatchObject({ status: 200, from: null, to: 'v3', type: 'application/json' });
   });
 
-  test('Responses advertise the query format with Accept-Query (RFC 10008 Section 3)', async () => {
+  test('Redirects and errors advertise the query format with Accept-Query (RFC 10008 Section 3); successful responses need not', async () => {
     const res = await syncRequest(`http://127.0.0.1:${app.port}/x`, { '/doc': 'v2' }, { transport: 'query' });
-    expect(res.headers['accept-query']).toBe('"application/sync-baseline+json"');
+    expect(res.status).toBe(200);
+    expect(res.headers['accept-query']).toBeUndefined();
+    const bad = await syncRequest(`http://127.0.0.1:${app.port}/x`, { '/doc': 7 }, { transport: 'query' });
+    expect(bad.status).toBe(422);
+    expect(bad.headers['accept-query']).toBe('"application/sync-baseline+json"');
   });
 
   test('Default Cache-Control is no-store', async () => {

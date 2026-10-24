@@ -136,6 +136,20 @@ function syncWatcher(links) {
   };
 }
 
+// A first connection that fails (the machine's accept queue is small when many
+// clients connect at once) is tried again, up to 3 times, for every approach;
+// SYNC's client does the same on its own (retryMs). Retries are counted.
+const connectRetries = { count: 0 };
+async function withRetry(connect) {
+  for (let attempt = 1; ; attempt++) {
+    try { return await connect(); } catch (e) {
+      if (attempt >= 4) throw e;
+      connectRetries.count++;
+      await new Promise(r => setTimeout(r, 100 * attempt));
+    }
+  }
+}
+
 async function braidSubscriber(port, watched) {
   const braidFetch = freshBraidFetch();
   const dispatcher = new undici.Agent({ connections: POOL });
@@ -144,7 +158,7 @@ async function braidSubscriber(port, watched) {
   let requests = 0;
   await Promise.all(watched.map(async i => {
     requests++;
-    const s = await braidFetch(`http://127.0.0.1:${port}/braid/r/${i}`, { parents: [history[i][0].token], subscribe: true, multiplex: true, signal: ac.signal, dispatcher, headers: IDENTITY });
+    const s = await withRetry(() => braidFetch(`http://127.0.0.1:${port}/braid/r/${i}`, { parents: [history[i][0].token], subscribe: true, multiplex: true, signal: ac.signal, dispatcher, headers: IDENTITY }));
     s.subscribe(update => {
       view.local[i] = applyBraid(view.local[i], update);
       view.held[i] = update.version[0];
@@ -156,7 +170,11 @@ async function braidSubscriber(port, watched) {
 }
 
 function mercureSubscriber(ctx) {
-  return async (port, watched) => {
+  return (port, watched) => withRetry(() => mercureOnce(ctx, port, watched));
+}
+
+function mercureOnce(ctx, port, watched) {
+  return (async () => {
     const view = makeView(watched);
     const query = watched.map(i => `match=${encodeURIComponent(ctx.topic(i))}`).join('&');
     let req;
@@ -186,8 +204,9 @@ function mercureSubscriber(ctx) {
       req.on('error', e => { if (!req.destroyed) reject(e); });
       req.end();
     });
+    await ready;
     return { view, requests: () => 1, ready, close: async () => { req.destroy(); } };
-  };
+  })();
 }
 
 // ── Mercure publishing ───────────────────────────────────────────────────────
@@ -341,6 +360,7 @@ async function runVariant([label, key, via], scenario) {
     p95: pct(latencies, 95),
     observations,
     torn,
+    connectRetries: connectRetries.count,
   };
   console.log(`${label}: origin ${(row.originBytes / 1024).toFixed(0)} KB, ${row.originRequests ?? '-'} requests, ${row.originCpuMs === null ? '-' : Math.round(row.originCpuMs)} ms CPU; latency p50 ${Math.round(row.p50)} ms p95 ${Math.round(row.p95)} ms; torn ${torn}/${observations}`);
 
@@ -413,6 +433,8 @@ function report(scenarios) {
   md += `- With a subset, views are checked, and transactions timed, on the resources a client watches.\n`;
   md += `- Updates: SYNC sends the smaller of a JSON Patch and a JSON Merge Patch; Mercure events carry the same updates; Braid uses its own range patches. Nothing is compressed. Bytes exclude TCP and TLS handshakes.\n`;
   md += `- The edge, the origin, the hub and the clients share one machine, so times reflect the relative cost of each approach, not production latency.\n`;
+  const retried = scenarios.flatMap(sc => sc.rows).filter(r => r.connectRetries).map(r => `${r.label}: ${r.connectRetries}`);
+  md += `- A first connection that fails when many clients connect at once (the machine's accept queue is small) is tried again, up to 3 times, for every approach, before measuring starts. Retries: ${retried.length ? retried.join('; ') : 'none'}.\n`;
   return md;
 }
 

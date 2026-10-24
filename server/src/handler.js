@@ -160,7 +160,9 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
       console.error('SYNC store error:', e);
       response = problem(500, 'Internal error');
     }
-    const extra = { 'Accept-Query': ACCEPT_QUERY };
+    // Accept-Query advertises the query format; a client whose SYNC request succeeded
+    // already uses it, so only redirects and errors carry it.
+    const extra = response.status >= 300 ? { 'Accept-Query': ACCEPT_QUERY } : {};
     if (response.status === 200 || response.status === 204 || response.status === 303) extra['Cache-Control'] = cacheControl;
     send(res, response, req.headers['accept-encoding'], extra);
   };
@@ -271,7 +273,6 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
       res.setHeader('Content-Type', EVENT_STREAM);
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('X-Accel-Buffering', 'no'); // proxies that buffer responses (nginx) pass this one through as it is written
-      res.setHeader('Accept-Query', ACCEPT_QUERY);
       res.setHeader('Vary', 'Accept');
       if (w.consistent) res.setHeader('Sync-Consistent', typeof store.snapshot === 'function' ? '?1' : '?0');
       res.flushHeaders();

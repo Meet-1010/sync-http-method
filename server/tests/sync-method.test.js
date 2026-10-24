@@ -311,9 +311,9 @@ describe('Response headers', () => {
     expect(res.headers['cache-control']).toBe('no-store');
   });
 
-  test('Sync-Delta-Complete is a Structured Field boolean', async () => {
+  test('A complete response leaves out Sync-Delta-Complete (its absence means complete)', async () => {
     const res = await sync({ baselines: { '/users': 'v1' } });
-    expect(res.headers['sync-delta-complete']).toBe('?1');
+    expect(res.headers['sync-delta-complete']).toBeUndefined();
   });
 });
 

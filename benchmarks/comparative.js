@@ -342,11 +342,15 @@ const RUNNERS = {
     const local = baselineState(ctx.history);
     const baselines = {};
     for (let i = 0; i < ctx.N; i++) baselines[ctx.syncName(i)] = 'v0';
-    const res = await syncRequest(`http://127.0.0.1:${port}/sync`, baselines, { transport: 'query', accept: FORMATS, headers: ctx.profile.headers, gzip: ctx.profile.gzip });
+    // As SyncClient sends it: no results for unchanged resources, compact results.
+    const res = await syncRequest(`http://127.0.0.1:${port}/sync`, baselines, { transport: 'query', accept: FORMATS, headers: ctx.profile.headers, gzip: ctx.profile.gzip, unchanged: false, compact: true });
     assert.strictEqual(res.transport, 'QUERY');
     if (res.status === 200) {
       for (let i = 0; i < ctx.N; i++) {
-        const result = res.body.results[ctx.syncName(i)];
+        const received = res.body.results[ctx.syncName(i)];
+        if (!received) continue; // unchanged
+        const result = received.status === undefined ? { status: 200, ...received } : received;
+        if (result.from && !result.format && !result.type) result.format = FORMATS[0]; // the implied format for JSON
         local[i] = applyResult(local[i], 'v0', result);
       }
     } else {
@@ -442,7 +446,7 @@ function report({ results, protocols }) {
   md += `- **Braid real, patch format**: Braid range patches (\`unit: json\`, a JSON Pointer range per changed item, as in draft-toomim-httpbis-range-patch-00), with the same "snapshot if smaller" rule. braid-http does not compress responses.\n`;
   md += `- **Mercure model**: my minimal model of draft-dunglas-mercure-08 (one SSE request, \`Last-Event-ID\`, replay of every intermediate event), not compressed.\n`;
   md += `- **Mercure real**: the Mercure.rocks hub (Docker image \`dunglas/mercure\`, v1.1.0, default bolt history). The history is published to the hub before measurement; the client subscribes with N \`match\` parameters and \`Last-Event-ID\`, and disconnects after receiving the expected number of events (a real subscriber would stay connected). In the realistic profile the client sends a real RFC 9068 subscriber token. The hub's default configuration does not compress responses.\n`;
-  md += `- **SYNC**: this repository's \`syncHandler\` on an ordinary Node HTTP server and its client, sending one \`QUERY\` (RFC 10008) with N baselines.\n\n`;
+  md += `- **SYNC**: this repository's \`syncHandler\` on an ordinary Node HTTP server and its client, sending one \`QUERY\` (RFC 10008) with N baselines, \`"unchanged": false\` and \`"compact": true\`, as \`SyncClient\` does by default.\n\n`;
   md += `## Caveats\n\n`;
   md += `- "Model" columns are minimal re-implementations written for this benchmark; "real" columns run the projects' own software. Real Braid patch semantics on the client (applying \`json\` range patches) are application code written for this benchmark, as the library leaves them to the application.\n`;
   md += `- Braid's Node client cannot use HTTP/2 over cleartext, so "Braid real" is measured over HTTP/1.1 only; "Braid model H2" is the HTTP/2 estimate.\n`;

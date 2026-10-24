@@ -62,6 +62,8 @@ async function send(method, rawUrl, baselines, opts) {
     if (opts.recover === false) payload.recover = false;
     if (opts.consistent) payload.consistent = true;
     if (opts.links) payload.links = true;
+    if (opts.unchanged === false) payload.unchanged = false;
+    if (opts.compact) payload.compact = true;
     if (opts.redirect) payload.redirect = true;
     body = JSON.stringify(payload);
     headers['Content-Type'] = SYNC_TYPE;

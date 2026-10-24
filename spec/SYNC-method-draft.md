@@ -155,7 +155,7 @@ Following Section 2.1 of [RFC10008], and using problem details [RFC9457] in the 
 - A request whose `Accept` field excludes both result formats (Section 5) fails with `406 (Not Acceptable)`.
 - A server MUST bound the number of resources and the size of the content it accepts; beyond those bounds it responds `413 (Content Too Large)`.
 
-A sync resource SHOULD include `Accept-Query: "application/sync-baseline+json"` in its responses.
+A sync resource SHOULD include `Accept-Query: "application/sync-baseline+json"` in its responses to requests other than successful SYNC requests (for example, in error responses, redirects, and responses to `OPTIONS`); a client whose SYNC request succeeded already uses the format.
 
 ### 4.4. Per-Resource Results
 
@@ -240,7 +240,7 @@ Clients that implement the Fetch standard [FETCH] follow a `303` response with `
 
 ### 4.10. Partial Results
 
-The `Sync-Delta-Complete` response field is a Boolean Structured Field. `?0` indicates that results for some requested resources were omitted, for example to bound the work of one request; the client SHOULD request the omitted resources again. If the field is absent or `?1`, every requested resource has a result.
+The `Sync-Delta-Complete` response field is a Boolean Structured Field. `?0` indicates that results for some requested resources (or, with `expand`, some members) were omitted, for example to bound the work of one request; the client SHOULD request the omitted resources again. If the field is absent or `?1`, every requested resource has a result, or, with `"unchanged": false`, has none because it did not change. A server SHOULD omit the field when its value would be `?1`.
 
 ### 4.11. Next URIs
 

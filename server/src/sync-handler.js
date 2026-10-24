@@ -89,7 +89,8 @@ const reported = (planned, request) => (request.unchanged === false ? planned.fi
 // Encodes results in the negotiated format, with the fields every result response carries.
 // compact: { accept } for "compact": true (Section 5.1), or null.
 function resultResponse(results, resultType, consistentField, complete = true, compact = null) {
-  const headers = { 'Sync-Delta-Complete': complete ? '?1' : '?0' };
+  // Sync-Delta-Complete is sent only when results were left out: its absence means none were.
+  const headers = complete ? {} : { 'Sync-Delta-Complete': '?0' };
   if (consistentField) headers['Sync-Consistent'] = consistentField;
   if (resultType === JSON_RESULT) return { status: 200, headers: { ...headers, 'Content-Type': JSON_RESULT }, body: encodeJson(results, compact) };
   const { body, contentType } = encodeMultipart(results);
@@ -235,7 +236,7 @@ async function respond(request, resultType, { store, context, links }) {
   const next = nextField(planned, resultType, request, accept, links);
 
   if (allUnchanged) {
-    const out = { 'Sync-Delta-Complete': complete ? '?1' : '?0', ...next };
+    const out = { ...(complete ? {} : { 'Sync-Delta-Complete': '?0' }), ...next };
     if (consistentField) out['Sync-Consistent'] = consistentField;
     return { status: 204, headers: out, body: null };
   }

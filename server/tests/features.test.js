@@ -663,7 +663,7 @@ describe('Shared results via 303 See Other (RFC 10008 Section 2.5)', () => {
     expect(shared.status).toBe(200);
     expect(shared.headers.get('content-type')).toBe('application/sync-result+json');
     expect(shared.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
-    expect(shared.headers.get('sync-delta-complete')).toBe('?1');
+    expect(shared.headers.get('sync-delta-complete')).toBeNull();
     const direct = json(await query(srv.url, request));
     expect(await shared.json()).toEqual(direct);
   });
@@ -1561,7 +1561,7 @@ describe('Collections (expand)', () => {
     store.addVersion('/todos/2', 'b2', item('two', { done: true }));
     const r = await query(srv.url, { baselines: { '/todos/': null, '/todos/2': 'b1' }, expand: ['/todos/'] });
     expect(r.status).toBe(200);
-    expect(r.headers.get('sync-delta-complete')).toBe('?1');
+    expect(r.headers.get('sync-delta-complete')).toBeNull();
     const { results } = json(r);
     expect(Object.keys(results).sort()).toEqual(['/todos/', '/todos/1', '/todos/2']);
     expect(results['/todos/']).toMatchObject({ status: 200, from: null, data: list('/todos/1', '/todos/2') });
@@ -1730,7 +1730,7 @@ describe('Collections (expand)', () => {
     const missing = names.filter(n => !got.includes(n));
     expect(missing).toHaveLength(6);
     const second = await query(srv.url, { baselines: { '/big/': 'g1', ...Object.fromEntries(missing.map(n => [n, null])) }, expand: ['/big/'] });
-    expect(second.headers.get('sync-delta-complete')).toBe('?1');
+    expect(second.headers.get('sync-delta-complete')).toBeNull();
     expect(Object.keys(json(second).results).sort()).toEqual(['/big/', ...missing].sort());
   });
 
