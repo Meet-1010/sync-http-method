@@ -108,7 +108,7 @@ function materialize(store, resource, { plan, base, current }, accept, links) {
   if (base) {
     const update = memoizedUpdate(store, resource, base, current, accept);
     if (!update.full) {
-      return withContent({ status: 200, from: plan.from, to: plan.to, format: update.format, patch: update.data }, resource, links);
+      return withContent({ status: 200, from: plan.from, to: plan.to, format: update.format, patch: update.data, mediaType: typeOf(current) }, resource, links);
     }
   }
   const result = { status: 200, from: null, to: plan.to, type: typeOf(current), full: current };

@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
-const { isJsonType, isTextType, representationBytes } = require('./formats');
+const { isJsonType, isTextType, representationBytes, JSON_PATCH, MERGE_PATCH, SPLICE, DEFAULT_ACCEPT } = require('./formats');
 
 const JSON_RESULT = 'application/sync-result+json';
 const MULTIPART = 'multipart/mixed';
@@ -56,10 +56,19 @@ const sfVersion = v => (typeof v === 'string' ? [v] : v).map(sfString).join(', '
 
 // ── JSON result format ────────────────────────────────────────────────────────
 
-function wireResult(r) {
+// The patch format a compact result leaves implied (Section 5.1): the first format
+// in the client's accept list that applies to the resource's media type.
+function impliedFormat(accept, mediaType) {
+  const list = Array.isArray(accept) && accept.length ? accept : DEFAULT_ACCEPT;
+  const applies = isJsonType(mediaType) ? [JSON_PATCH, MERGE_PATCH] : [SPLICE];
+  return list.find(f => applies.includes(f));
+}
+
+// compact: { accept } leaves out "status": 200, and the patch format when implied.
+function wireResult(r, compact = null) {
   if (r.status !== 200) return r.status === 304 ? { status: 304, to: r.to } : { status: r.status };
-  const out = { status: 200, from: r.from, to: r.to };
-  if (r.format) out.format = r.format;
+  const out = compact ? { from: r.from, to: r.to } : { status: 200, from: r.from, to: r.to };
+  if (r.format) { if (!compact || r.format !== impliedFormat(compact.accept, r.mediaType)) out.format = r.format; }
   else out.type = r.type;
   if (r.href) out.href = r.href;
   else if (r.patch !== undefined) out.data = r.patch;
@@ -70,9 +79,9 @@ function wireResult(r) {
   return out;
 }
 
-function encodeJson(results) {
+function encodeJson(results, compact = null) {
   const wire = {};
-  for (const [resource, r] of Object.entries(results)) wire[resource] = wireResult(r);
+  for (const [resource, r] of Object.entries(results)) wire[resource] = wireResult(r, compact);
   return Buffer.from(JSON.stringify({ results: wire }));
 }
 

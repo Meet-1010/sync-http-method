@@ -243,7 +243,8 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
       busy: true,
       closed: false,
     };
-    w.groupKey = () => JSON.stringify([w.credentials, w.expand, w.names, w.names.map(r => w.held.get(r) ?? null), w.accept, request.recover !== false, w.consistent, !!w.linkOptions, !!w.eventLinks]);
+    // ("unchanged" only shapes the first event, which is never shared.)
+    w.groupKey = () => JSON.stringify([w.credentials, w.expand, request.compact === true, w.names, w.names.map(r => w.held.get(r) ?? null), w.accept, request.recover !== false, w.consistent, !!w.linkOptions, !!w.eventLinks]);
     w.write = text => new Promise(resolve => {
       if (w.closed) return resolve();
       if (res.write(text)) return resolve();
@@ -314,10 +315,11 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
     // An event's content is determined by the versions it connects and the options,
     // so one encoding serves every watcher that receives it.
     const asLink = !!w.eventLinks && shared;
-    const key = JSON.stringify([changed.map(({ resource, plan }) => [resource, plan]), accept, asLink, !!w.linkOptions]);
+    const compact = request.compact === true ? { accept } : null;
+    const key = JSON.stringify([changed.map(({ resource, plan }) => [resource, plan]), accept, asLink, !!w.linkOptions, !!compact]);
     let data = events.get(key);
     if (data === undefined) {
-      data = encodeJson(materializeAll(changed, { store, accept, links: w.eventLinks ? null : w.linkOptions })).toString('utf8');
+      data = encodeJson(materializeAll(changed, { store, accept, links: w.eventLinks ? null : w.linkOptions }), compact).toString('utf8');
       if (asLink && Buffer.byteLength(data) >= w.eventLinks.minBytes) {
         const href = w.eventLinks.shared.href(sharedPayload(changed, JSON_RESULT, { ...request, links: false, next: false }, accept, ''));
         if (href.length <= w.eventLinks.shared.maxUriLength) data = JSON.stringify({ href });
@@ -458,8 +460,8 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
     const planned = plansOf(payload);
     const results = await resolvePlanned(payload.u === 0 ? planned.filter(changedFor) : planned, { store, context, accept: payload.a || undefined, links: payload.l ? lc : null });
     if (!results) return null;
-    const response = resultResponse(results, resultTypeOf(payload), payload.c, payload.i !== 0);
-    const request = { recover: payload.rc, links: payload.l, consistent: payload.c !== '', next: payload.x, ...(payload.e ? { expand: payload.e } : {}), ...(payload.u === 0 ? { unchanged: false } : {}) };
+    const response = resultResponse(results, resultTypeOf(payload), payload.c, payload.i !== 0, payload.k === 1 ? { accept: payload.a || undefined } : null);
+    const request = { recover: payload.rc, links: payload.l, consistent: payload.c !== '', next: payload.x, ...(payload.e ? { expand: payload.e } : {}), ...(payload.u === 0 ? { unchanged: false } : {}), ...(payload.k === 1 ? { compact: true } : {}) };
     Object.assign(response.headers, nextField(planned, resultTypeOf(payload), request, payload.a || undefined, lc));
     return response;
   }

@@ -1376,7 +1376,7 @@ describe('Watching (live updates)', () => {
     const handle = client.watch(['/a'], { retryMs: 10 });
     // A second watcher in the same state and with the same options, so that the
     // event is shared and sent as a link.
-    const other = await rawWatch({ baselines: { '/a': 'a1' }, links: true, accept: client.options.accept });
+    const other = await rawWatch({ baselines: { '/a': 'a1' }, links: true, accept: client.options.accept, compact: true });
     await tick(60);
     // A patch (about 260 bytes) that is smaller than the document.
     const updated = { ...doc(1), n: 2, note: 'z'.repeat(250) };
@@ -1618,6 +1618,30 @@ describe('Collections (expand)', () => {
     expect(Object.keys(bodies.at(-1).baselines)).toEqual(['/v/']);
     expect(out.changed.sort()).toEqual(['/todos/2', '/v/']);
     expect(client.get('/todos/2')).toEqual(item('two', { done: true }));
+  });
+
+  test('With "compact": true, results leave out status 200 and an implied patch format', async () => {
+    store.addVersion('/todos/1', 'a2', item('one', { done: true }));
+    store.addVersion('/t', 't1', lines(40), 'text/plain');
+    store.addVersion('/t', 't2', lines(40).replace('Line 3:', 'Line three:'), 'text/plain');
+    const accept = ['application/merge-patch+json', 'application/json-patch+json', 'application/sync-splice+json'];
+    const r = json(await query(srv.url, { baselines: { '/todos/1': 'a1', '/todos/2': 'b1', '/t': 't1', '/new': null, '/todos/3': null }, accept, compact: true }));
+    expect(r.results['/todos/1']).toEqual({ from: 'a1', to: 'a2', data: { done: true } }); // merge patch: first JSON format accepted
+    expect(r.results['/t']).toEqual({ from: 't1', to: 't2', data: expect.objectContaining({ unit: 'codepoint' }) }); // splice: the format for text
+    expect(r.results['/todos/2']).toEqual({ status: 304, to: 'b1' });
+    expect(r.results['/todos/3']).toEqual({ status: 404 });
+    // A format that is not the implied one is named.
+    store.addVersion('/arr', 'r1', { list: Array.from({ length: 50 }, (_, i) => i) });
+    store.addVersion('/arr', 'r2', { list: [-1, ...Array.from({ length: 50 }, (_, i) => i)] });
+    const named = json(await query(srv.url, { baselines: { '/arr': 'r1' }, accept, compact: true }));
+    expect(named.results['/arr']).toMatchObject({ from: 'r1', format: 'application/json-patch+json' });
+    expect(named.results['/arr']).not.toHaveProperty('status');
+    // Full representations keep their type; next URIs keep compact.
+    const full = await query(srv.url, { baselines: { '/todos/1': null }, compact: true, next: true });
+    expect(json(full).results['/todos/1']).toEqual({ from: null, to: 'a2', type: 'application/json', data: item('one', { done: true }) });
+    store.addVersion('/todos/1', 'a3', item('one', { done: false }));
+    const next = parseSfStrings(full.headers.get('sync-next'))[0];
+    expect((await (await fetch(new URL(next, srv.base))).json()).results['/todos/1']).toEqual({ from: 'a2', to: 'a3', data: [{ op: 'replace', path: '/done', value: false }] });
   });
 
   test('A collection may also be an object whose member names are resource names; other values have no members', async () => {

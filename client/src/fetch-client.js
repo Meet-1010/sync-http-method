@@ -2,7 +2,7 @@
 
 const { applyResult, sameVersion, JSON_PATCH, MERGE_PATCH } = require('./apply');
 const { parseMultipartResults, parseSfStrings } = require('./multipart');
-const { SPLICE, decodeRepresentation, utf8Decode, base64Encode, base64Decode } = require('../../shared/media');
+const { SPLICE, decodeRepresentation, utf8Decode, base64Encode, base64Decode, isJsonType: isJsonMediaType } = require('../../shared/media');
 
 const SYNC_TYPE = 'application/sync-baseline+json';
 const RESULT_TYPE = 'application/sync-result+json';
@@ -67,7 +67,7 @@ async function resolveLinks(results, baseUrl, fetchImpl, headers, signal) {
 //            Sync-Consistent response field).
 async function syncFetch(url, baselines, {
   fetch: fetchImpl = globalThis.fetch, transport = 'auto', result = 'json',
-  accept, recover, consistent, links, redirect, next, expand, unchanged, headers, signal,
+  accept, recover, consistent, links, redirect, next, expand, unchanged, compact, headers, signal,
 } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('No fetch implementation available; pass { fetch }');
   if (!ACCEPT[result]) throw new Error(`Unknown result format ${result}`);
@@ -81,6 +81,7 @@ async function syncFetch(url, baselines, {
   if (next) payload.next = true;
   if (expand?.length) payload.expand = expand;
   if (unchanged === false) payload.unchanged = false;
+  if (compact) payload.compact = true;
   const body = JSON.stringify(payload);
   const { redirect: _, ...direct } = payload;
 
@@ -190,8 +191,9 @@ const decodeValue = e => (e.encoding === 'base64' ? base64Decode(e.value) : e.va
 class SyncClient {
   constructor(url, options = {}) {
     this.url = url;
-    // A resource without a result is unchanged: the client does not need a 304 for it.
-    this.options = { accept: [MERGE_PATCH, JSON_PATCH, SPLICE], unchanged: false, ...options };
+    // A resource without a result is unchanged: the client does not need a 304 for
+    // it; and it knows the media types it holds, so results can leave formats implied.
+    this.options = { accept: [MERGE_PATCH, JSON_PATCH, SPLICE], unchanged: false, compact: true, ...options };
     this.entries = new Map(); // resource -> { version, type, value }
     this.nextUri = null; // { uri, key }: see sync()
     // Sent with watches and writes, so the server does not stream this client's own
@@ -228,7 +230,8 @@ class SyncClient {
   // applied (to ask for again from scratch) and records what changed or went away.
   applyResults(results, changed = [], removed = []) {
     const retry = [];
-    for (const [resource, result] of Object.entries(results)) {
+    for (const [resource, received] of Object.entries(results)) {
+      const result = this.expandCompact(received, this.entries.get(resource)?.type);
       if (result.status === 304) continue;
       if (result.status === 404) {
         if (this.entries.delete(resource)) removed.push(resource);
@@ -327,6 +330,7 @@ class SyncClient {
     if (links) payload.links = true;
     if (expand?.length) payload.expand = expand;
     if (this.options.unchanged === false) payload.unchanged = false;
+    if (this.options.compact) payload.compact = true;
     const init = method => ({
       method,
       headers: { 'Content-Type': SYNC_TYPE, Accept: `text/event-stream, ${RESULT_TYPE};q=0.5`, ...headers },
@@ -504,6 +508,19 @@ class SyncClient {
     const held = list.map(r => [r, this.entries.get(r)?.version ?? null]);
     const { accept, recover, links, result } = this.options;
     return JSON.stringify([held, accept, recover !== false, !!links, result || 'json', !!consistent, expand || null]);
+  }
+
+  // A compact result (Section 5.1) with its status and patch format filled in: the
+  // format is the first one this client accepts that applies to the media type held.
+  expandCompact(result, heldType) {
+    if (result.status !== undefined || !('to' in result)) return result;
+    const out = { status: 200, ...result };
+    if (out.from !== null && out.from !== undefined && !out.format && !out.type) {
+      const list = this.options.accept?.length ? this.options.accept.map(a => a.toLowerCase()) : [JSON_PATCH, SPLICE];
+      const applies = isJsonMediaType(heldType || 'application/json') ? [JSON_PATCH, MERGE_PATCH] : [SPLICE];
+      out.format = list.find(f => applies.includes(f));
+    }
+    return out;
   }
 
   // The members of the expanded collections this client holds (Section 4.13).

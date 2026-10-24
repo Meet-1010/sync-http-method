@@ -137,6 +137,7 @@ Accept: application/sync-result+json
 - `watch` (OPTIONAL, boolean, default `false`): asks the server to keep sending changes (Section 4.12).
 - `peer` (OPTIONAL, string): with `watch`, the client's name for itself, so that its own changes are not streamed back to it (Section 4.12).
 - `expand` (OPTIONAL): an array of requested resources that are collections, whose members the client also wants (Section 4.13).
+- `compact` (OPTIONAL, boolean, default `false`): asks for compact results in the JSON format (Section 5.1).
 - `unchanged` (OPTIONAL, boolean, default `true`): with `false`, the server omits the result of each resource that did not change for the client: status `304`, or status `404` for a baseline of `null`. A requested resource without a result is then unchanged. This applies equally to next URIs, shared results and watches for the request.
 
 Members not defined here MUST be ignored.
@@ -297,6 +298,8 @@ The server selects a result format by proactive negotiation on `Accept` ([RFC911
 ```
 
 For status `200`: `from` is the patch's baseline, or `null` for a full representation; `to` is the version after the update; `format` is the patch media type (patches only); `type` is the resource's media type (full representations only). The content is in `data`, or is replaced by `href` (Section 4.8). For full representations, `data` is the JSON value for JSON types, a string for text types, and for other types the base64 encoding ([RFC4648], Section 4) of the octets with `"encoding": "base64"`. For status `304`, `to` is the current version.
+
+When the request has `"compact": true`, a result with status `200` omits `status`, and a patch omits `format` when it is the first format in the request's `accept` list (or its default) that applies to the resource's media type: a JSON patch format for JSON types, `application/sync-splice+json` for others. A client knows the media type of the version a patch applies to, and so the format. A result with `to` and without `status` has status `200`.
 
 ### 5.2. Multipart (`multipart/mixed`)
 

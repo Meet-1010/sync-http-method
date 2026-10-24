@@ -87,10 +87,11 @@ const changedFor = ({ plan }) => plan.status !== 304 && !(plan.status === 404 &&
 const reported = (planned, request) => (request.unchanged === false ? planned.filter(changedFor) : planned);
 
 // Encodes results in the negotiated format, with the fields every result response carries.
-function resultResponse(results, resultType, consistentField, complete = true) {
+// compact: { accept } for "compact": true (Section 5.1), or null.
+function resultResponse(results, resultType, consistentField, complete = true, compact = null) {
   const headers = { 'Sync-Delta-Complete': complete ? '?1' : '?0' };
   if (consistentField) headers['Sync-Consistent'] = consistentField;
-  if (resultType === JSON_RESULT) return { status: 200, headers: { ...headers, 'Content-Type': JSON_RESULT }, body: encodeJson(results) };
+  if (resultType === JSON_RESULT) return { status: 200, headers: { ...headers, 'Content-Type': JSON_RESULT }, body: encodeJson(results, compact) };
   const { body, contentType } = encodeMultipart(results);
   return { status: 200, headers: { ...headers, 'Content-Type': contentType }, body };
 }
@@ -104,6 +105,7 @@ function sharedPayload(planned, resultType, request, accept, consistentField, co
   return {
     ...(request.expand ? { e: request.expand } : {}),
     ...(request.unchanged === false ? { u: 0 } : {}),
+    ...(request.compact === true ? { k: 1 } : {}),
     ...(complete ? {} : { i: 0 }),
     m: resultType === JSON_RESULT ? 'j' : 'm',
     a: accept || null,
@@ -132,6 +134,7 @@ function nextPayload(planned, resultType, request, accept) {
   return {
     ...(request.expand ? { e: request.expand } : {}),
     ...(request.unchanged === false ? { u: 0 } : {}),
+    ...(request.compact === true ? { k: 1 } : {}),
     m: resultType === JSON_RESULT ? 'j' : 'm',
     a: accept || null,
     rc: request.recover !== false,
@@ -151,6 +154,7 @@ const requestOf = payload => ({
   next: true,
   ...(payload.e ? { expand: payload.e } : {}),
   ...(payload.u === 0 ? { unchanged: false } : {}),
+  ...(payload.k === 1 ? { compact: true } : {}),
 });
 
 // The Sync-Next field for these results, or nothing when the URI would be too long.
@@ -195,7 +199,7 @@ function parseRequest(bodyStr, headers) {
   if (accept !== undefined && (!Array.isArray(accept) || !accept.every(a => typeof a === 'string'))) {
     return { error: problem(422, 'accept must be an array of media types') };
   }
-  for (const flag of ['recover', 'consistent', 'links', 'redirect', 'next', 'watch', 'unchanged']) {
+  for (const flag of ['recover', 'consistent', 'links', 'redirect', 'next', 'watch', 'unchanged', 'compact']) {
     if (request[flag] !== undefined && typeof request[flag] !== 'boolean') return { error: problem(422, `${flag} must be a boolean`) };
   }
   if (request.peer !== undefined && !isPeer(request.peer)) return { error: problem(422, 'peer must be 1 to 128 printable ASCII characters, without spaces') };
@@ -240,7 +244,7 @@ async function respond(request, resultType, { store, context, links }) {
   }
 
   const results = materializeAll(reported(planned, request), { store, accept, links: request.links === true && links ? links : null });
-  const response = resultResponse(results, resultType, consistentField, complete);
+  const response = resultResponse(results, resultType, consistentField, complete, request.compact === true ? { accept } : null);
   Object.assign(response.headers, next);
   return response;
 }
