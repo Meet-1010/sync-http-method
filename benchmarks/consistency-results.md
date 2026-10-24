@@ -1,6 +1,6 @@
 # Consistency across resources: torn-read benchmark
 
-**Run at:** 2026-10-09T15:14:47.231Z on Node v26.8.1
+**Run at:** 2026-10-24T12:40:04.282Z on Node v26.8.1
 
 A writer commits one transaction every 5 ms. Each transaction adds a user, a post by that user, and updates a counter, atomically, and drops the oldest user with their post. In every committed state every post's author is a current user, and the counter's `last` equals the newest user id and the newest post id.
 
@@ -8,26 +8,26 @@ Each approach reads `/users`, `/posts` and `/counts` 300 times through a proxy a
 
 ## idealized (fixed delays)
 
-15029 transactions were committed during this scenario.
+16321 transactions were committed during this scenario.
 
 | Approach | Torn reads | Rate | 95% CI (Wilson) | Median time |
 |---|---|---|---|---|
-| GET, parallel | 5 / 300 | 1.7% | 0.7% to 3.8% | 43 ms |
-| GET, sequential | 300 / 300 | 100.0% | 98.7% to 100.0% | 127 ms |
-| Braid (braid-http), parallel | 9 / 300 | 3.0% | 1.6% to 5.6% | 44 ms |
+| GET, parallel | 8 / 300 | 2.7% | 1.4% to 5.2% | 43 ms |
+| GET, sequential | 300 / 300 | 100.0% | 98.7% to 100.0% | 126 ms |
+| Braid (braid-http), parallel | 7 / 300 | 2.3% | 1.1% to 4.7% | 44 ms |
 | SYNC | 0 / 300 | 0.0% | 0.0% to 1.3% | 43 ms |
 | SYNC, consistent | 0 / 300 | 0.0% | 0.0% to 1.3% | 43 ms |
 
 ## realistic (network jitter up to 10 ms, store reads 1 to 8 ms)
 
-20039 transactions were committed during this scenario.
+21678 transactions were committed during this scenario.
 
 | Approach | Torn reads | Rate | 95% CI (Wilson) | Median time |
 |---|---|---|---|---|
-| GET, parallel | 238 / 300 | 79.3% | 74.4% to 83.5% | 58 ms |
-| GET, sequential | 300 / 300 | 100.0% | 98.7% to 100.0% | 166 ms |
-| Braid (braid-http), parallel | 247 / 300 | 82.3% | 77.6% to 86.2% | 59 ms |
-| SYNC | 180 / 300 | 60.0% | 54.4% to 65.4% | 57 ms |
+| GET, parallel | 248 / 300 | 82.7% | 78.0% to 86.5% | 58 ms |
+| GET, sequential | 300 / 300 | 100.0% | 98.7% to 100.0% | 165 ms |
+| Braid (braid-http), parallel | 241 / 300 | 80.3% | 75.5% to 84.4% | 59 ms |
+| SYNC | 184 / 300 | 61.3% | 55.7% to 66.7% | 57 ms |
 | SYNC, consistent | 0 / 300 | 0.0% | 0.0% to 1.3% | 57 ms |
 
 ## Notes

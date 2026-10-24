@@ -1,28 +1,28 @@
 # Live updates for many clients
 
-**Run at:** 2026-10-09T15:51:41.522Z on Node v26.8.1
+**Run at:** 2026-10-24T13:02:15.076Z on Node v26.8.1
 
-100 clients hold the current versions of 50 resources (about 20 KB each) and keep them current while the server commits 10 transactions, one every 300 ms, each changing about 11.9 resources together. Every client reaches the server over a 40 ms round trip. With links, SYNC clients go through Varnish 7.6 acting as a shared cache (streams pass through; immutable updates are cached, and concurrent requests for one are coalesced); the other approaches have nothing to cache and reach the server directly. Every variant runs in a fresh client process with a fresh origin. After every update a client applies, its view is checked against the committed states; every client's final state is checked against the server's.
+100 clients hold the current versions of 50 resources (about 20 KB each) and keep them current while the server commits 10 transactions, one every 300 ms, each changing about 11.9 resources together. Every client reaches the server over a 40 ms round trip. With links, SYNC clients go through Varnish 7.6 acting as a shared cache (streams pass through; immutable updates are cached, and concurrent requests for one are coalesced); the other approaches have nothing to cache and reach the server directly. Every variant runs in a fresh client process with a fresh origin, 3 times (in alternating order); times and CPU are medians, torn views the worst run. After every update a client applies, its view is checked against the committed states; every client's final state is checked against the server's.
 
 ## Every client watches all 50 resources
 
 | Approach | Origin bytes (KB) | Origin requests | Origin CPU (ms) | Client bytes (KB) | Client requests | Time until a client holds a whole transaction, p50 / p95 (ms) | Torn views |
 |---|---|---|---|---|---|---|---|
-| SYNC watch | 8301 | 0 | 121 | 8301 | 0 | 38 / 46 | 0 of 1000 (0.0%) |
-| SYNC watch, links via shared cache | 287 | 10 | 142 | 9345 | 1000 | 93 / 157 | 0 of 1000 (0.0%) |
-| Braid subscriptions (braid-http, multiplexed) | 20685 | 0 | 785 | 20685 | 0 | 152 / 233 | 10900 of 11900 (91.6%) |
-| Mercure, one event per resource | 8900 | n/a | 257 | 8900 | 0 | 64 / 78 | 10900 of 11900 (91.6%) |
-| Mercure, one event per transaction | 8071 | n/a | 103 | 8071 | 0 | 39 / 48 | 0 of 1000 (0.0%) |
+| SYNC watch | 8150 | 0 | 102 | 8150 | 0 | 36 / 46 | 0 of 1000 (0.0%) |
+| SYNC watch, links via shared cache | 296 | 10 | 124 | 9187 | 1000 | 87 / 145 | 0 of 1000 (0.0%) |
+| Braid subscriptions (braid-http, multiplexed) | 20685 | 0 | 800 | 20685 | 0 | 156 / 237 | 10900 of 11900 (91.6%) |
+| Mercure, one event per resource | 8900 | n/a | 256 | 8900 | 0 | 73 / 85 | 10900 of 11900 (91.6%) |
+| Mercure, one event per transaction | 8071 | n/a | 107 | 8071 | 0 | 39 / 46 | 0 of 1000 (0.0%) |
 
 ## Each client watches 10 of the 50 resources (chosen at random)
 
 | Approach | Origin bytes (KB) | Origin requests | Origin CPU (ms) | Client bytes (KB) | Client requests | Time until a client holds a whole transaction, p50 / p95 (ms) | Torn views |
 |---|---|---|---|---|---|---|---|
-| SYNC watch | 1650 | 0 | 155 | 1650 | 0 | 36 / 42 | 0 of 931 (0.0%) |
-| SYNC watch, links via shared cache | 1650 | 0 | 156 | 1653 | 0 | 39 / 48 | 0 of 931 (0.0%) |
-| Braid subscriptions (braid-http, multiplexed) | 4040 | 0 | 442 | 4040 | 0 | 68 / 85 | 1393 of 2324 (59.9%) |
-| Mercure, one event per resource | 1739 | n/a | 127 | 1739 | 0 | 49 / 64 | 1393 of 2324 (59.9%) |
-| Mercure, one event per transaction | 7610 | n/a | 100 | 7610 | 0 | 37 / 42 | 0 of 931 (0.0%) |
+| SYNC watch | 1621 | 0 | 169 | 1621 | 0 | 34 / 39 | 0 of 931 (0.0%) |
+| SYNC watch, links via shared cache | 1621 | 0 | 177 | 1623 | 0 | 38 / 43 | 0 of 931 (0.0%) |
+| Braid subscriptions (braid-http, multiplexed) | 4040 | 0 | 489 | 4040 | 0 | 72 / 91 | 1393 of 2324 (59.9%) |
+| Mercure, one event per resource | 1739 | n/a | 126 | 1739 | 0 | 52 / 65 | 1393 of 2324 (59.9%) |
+| Mercure, one event per transaction | 7610 | n/a | 95 | 7610 | 0 | 36 / 42 | 0 of 931 (0.0%) |
 
 ## How to read this
 
@@ -35,3 +35,4 @@
 - With a subset, views are checked, and transactions timed, on the resources a client watches.
 - Updates: SYNC sends the smaller of a JSON Patch and a JSON Merge Patch; Mercure events carry the same updates; Braid uses its own range patches. Nothing is compressed. Bytes exclude TCP and TLS handshakes.
 - The edge, the origin, the hub and the clients share one machine, so times reflect the relative cost of each approach, not production latency.
+- A first connection that fails when many clients connect at once (the machine's accept queue is small) is tried again, up to 3 times, for every approach, before measuring starts. Retries: Braid subscriptions (braid-http, multiplexed): 13.

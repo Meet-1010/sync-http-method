@@ -1,6 +1,6 @@
 # Reconnect storm through a shared cache
 
-**Run at:** 2026-10-09T15:28:53.125Z on Node v26.8.1
+**Run at:** 2026-10-24T12:53:56.533Z on Node v26.8.1
 
 100 clients hold versions of 50 resources (about 20 KB each) and reconnect within 1000 ms of each other at round 5 (41 of 50 resources changed since round 0). They reach the origin through nginx 1.27 acting as a shared cache (a CDN edge), over a 40 ms round trip; each client uses at most 6 connections. Every variant runs in a fresh client process, with a fresh origin process and an empty cache. Every client's final state is checked against the server's.
 
@@ -10,15 +10,15 @@
 
 | Approach | Origin requests | Origin bytes (KB) | Origin CPU (ms) | Updates computed at origin | Client requests | Client bytes (KB) | Storm duration (ms) | Per-client time p50 / p95 (ms) |
 |---|---|---|---|---|---|---|---|---|
-| GET (full), via shared cache | 50 | 1046 | 10 | 0 | 5000 | 104981 | 1375 | 398 / 742 |
-| Braid (braid-http), via shared cache | 50 | 66 | 16 | 41 | 5000 | 7227 | 1441 | 487 / 964 |
-| SYNC, inline | 100 | 3988 | 49 | 41 | 100 | 4075 | 1068 | 88 / 98 |
-| SYNC, links via shared cache | 141 | 732 | 55 | 41 | 4200 | 6346 | 1420 | 438 / 848 |
-| SYNC, shared result (303) via shared cache | 101 | 100 | 38 | 41 | 200 | 4202 | 1147 | 170 / 193 |
-| SYNC, shared result (303) with links via shared cache | 142 | 113 | 49 | 41 | 4300 | 6463 | 1512 | 535 / 1035 |
-| SYNC, next URI via shared cache | 1 | 40 | 12 | 41 | 100 | 4069 | 1065 | 84 / 106 |
-| SYNC, next URI with links via shared cache | 42 | 53 | 22 | 41 | 4200 | 6328 | 1433 | 443 / 928 |
-| Mercure (hub) | 100 | 4404 | n/a | n/a | 100 | 4622 | 1065 | 89 / 101 |
+| GET (full), via shared cache | 50 | 1046 | 11 | 0 | 5000 | 104981 | 1376 | 399 / 778 |
+| Braid (braid-http), via shared cache | 50 | 66 | 16 | 41 | 5000 | 7227 | 1407 | 464 / 865 |
+| SYNC, inline | 100 | 3981 | 50 | 41 | 100 | 4068 | 1069 | 87 / 98 |
+| SYNC, links via shared cache | 141 | 725 | 59 | 41 | 4200 | 6339 | 1439 | 437 / 827 |
+| SYNC, shared result (303) via shared cache | 101 | 100 | 46 | 41 | 200 | 4200 | 1148 | 168 / 675 |
+| SYNC, shared result (303) with links via shared cache | 142 | 113 | 47 | 41 | 4300 | 6461 | 1530 | 533 / 859 |
+| SYNC, next URI via shared cache | 1 | 40 | 12 | 41 | 100 | 4066 | 1065 | 84 / 98 |
+| SYNC, next URI with links via shared cache | 42 | 53 | 25 | 41 | 4200 | 6326 | 1424 | 432 / 923 |
+| Mercure (hub) | 100 | 4404 | n/a | n/a | 100 | 4622 | 1082 | 88 / 101 |
 
 ## Different states: each client went offline after one of rounds 0 to 4
 
@@ -26,15 +26,15 @@
 
 | Approach | Origin requests | Origin bytes (KB) | Origin CPU (ms) | Updates computed at origin | Client requests | Client bytes (KB) | Storm duration (ms) | Per-client time p50 / p95 (ms) |
 |---|---|---|---|---|---|---|---|---|
-| GET (full), via shared cache | 50 | 1046 | 11 | 0 | 5000 | 104981 | 1375 | 398 / 738 |
-| Braid (braid-http), via shared cache | 97 | 99 | 23 | 60 | 5000 | 5461 | 1388 | 439 / 765 |
-| SYNC, inline | 100 | 2629 | 51 | 60 | 100 | 2716 | 1074 | 88 / 99 |
-| SYNC, links via shared cache | 160 | 602 | 61 | 60 | 2958 | 4296 | 1395 | 342 / 753 |
-| SYNC, shared result (303) via shared cache | 105 | 192 | 44 | 60 | 200 | 2846 | 1146 | 169 / 189 |
-| SYNC, shared result (303) with links via shared cache | 165 | 153 | 56 | 60 | 3058 | 4417 | 1474 | 415 / 837 |
-| SYNC, next URI via shared cache | 5 | 132 | 19 | 60 | 100 | 2711 | 1062 | 84 / 99 |
-| SYNC, next URI with links via shared cache | 65 | 94 | 32 | 60 | 2958 | 4280 | 1408 | 333 / 676 |
-| Mercure (hub) | 100 | 2798 | n/a | n/a | 100 | 3025 | 1068 | 87 / 95 |
+| GET (full), via shared cache | 50 | 1046 | 10 | 0 | 5000 | 104981 | 1374 | 399 / 745 |
+| Braid (braid-http), via shared cache | 97 | 99 | 24 | 60 | 5000 | 5461 | 1397 | 452 / 782 |
+| SYNC, inline | 100 | 2622 | 51 | 60 | 100 | 2709 | 1067 | 86 / 97 |
+| SYNC, links via shared cache | 160 | 595 | 61 | 60 | 2958 | 4289 | 1408 | 336 / 674 |
+| SYNC, shared result (303) via shared cache | 105 | 192 | 45 | 60 | 200 | 2844 | 1144 | 170 / 187 |
+| SYNC, shared result (303) with links via shared cache | 165 | 153 | 55 | 60 | 3058 | 4414 | 1459 | 414 / 766 |
+| SYNC, next URI via shared cache | 5 | 132 | 16 | 60 | 100 | 2708 | 1065 | 84 / 99 |
+| SYNC, next URI with links via shared cache | 65 | 93 | 32 | 60 | 2958 | 4278 | 1388 | 334 / 676 |
+| Mercure (hub) | 100 | 2798 | n/a | n/a | 100 | 3025 | 1071 | 87 / 94 |
 
 ## How to read this
 

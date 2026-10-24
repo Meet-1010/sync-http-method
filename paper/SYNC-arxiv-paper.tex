@@ -37,7 +37,7 @@
 \maketitle
 
 \begin{abstract}
-Applications that hold local copies of many server resources must keep them synchronized. Doing so one request per resource has four costs that grow with the number of resources: per-request overhead; \emph{torn reads}, in which separate requests combine related resources in a way that never existed; load on the origin when many clients reconnect at once; and \emph{partial writes}, in which a change to related resources is applied in part and seen half done. We describe SYNC, a query format for the HTTP \texttt{QUERY} method (RFC~10008) and a companion format for \texttt{POST}, that addresses all four. A client states the version it holds of each of many resources and receives an independent result for each: a patch (the smallest of the formats it accepts), ``unchanged'', or the full representation, for any media type. It can ask for every result to come from one snapshot, keep receiving the net changes in one stream with transactions kept whole, and change several resources atomically, with concurrent changes to different parts of a resource merged by the server. Every response can name the URI of the client's next catch-up, which all clients in the same state share, so that ordinary shared caches carry catch-up for a whole population. We evaluate a reference implementation (222 tests) against the \texttt{braid-http} library, the Mercure hub and plain HTTP in five measurements over real sockets. When 100 or 500 clients reconnected at once through a shared cache, the origin received one request and sent 40\,KiB, against 50 requests for per-resource Braid requests made cacheable and 4.3\,MiB to 21.5\,MiB from the Mercure hub. With realistic timing, 79\% and 82\% of reads made with parallel \texttt{GET} and Braid requests combined resources that never existed, and none with SYNC's snapshots. Live, 100 clients received each whole transaction in 38\,ms (median), without ever holding a state that did not exist, where per-resource subscriptions showed such states in 92\% of updates. Atomic transfers ran 1.9 times as fast as pairs of conditional \texttt{PUT}s with no wrong totals visible (against 92\% of reads), and merged concurrent edits to one document lost nothing, with 1 retry where \texttt{If-Match} needed 900.
+Applications that hold local copies of many server resources must keep them synchronized. Doing so one request per resource has four costs that grow with the number of resources: per-request overhead; \emph{torn reads}, in which separate requests combine related resources in a way that never existed; load on the origin when many clients reconnect at once; and \emph{partial writes}, in which a change to related resources is applied in part and seen half done. We describe SYNC, a query format for the HTTP \texttt{QUERY} method (RFC~10008) and a companion format for \texttt{POST}, that addresses all four. A client states the version it holds of each of many resources and receives an independent result for each: a patch (the smallest of the formats it accepts), ``unchanged'', or the full representation, for any media type. It can ask for every result to come from one snapshot, keep receiving the net changes in one stream with transactions kept whole, receive the members of collections it does not know by name, and change several resources atomically, with the server merging concurrent changes along the edits each version was made with. Every response can name the URI of the client's next catch-up, which all clients in the same state share, so that ordinary shared caches carry catch-up for a whole population. We evaluate a reference implementation (271 tests) against \texttt{braid-http}, \texttt{braid-text}, the Mercure hub, plain HTTP, and models of JMAP and WebDAV collection synchronization in seven measurements over real sockets. When 100 or 500 clients reconnected at once through a shared cache, the origin received one request and sent 40\,KiB, against 50 requests for per-resource Braid requests made cacheable and 4.3\,MiB to 21.5\,MiB from the Mercure hub. With realistic timing, 83\% and 80\% of reads made with parallel \texttt{GET} and Braid requests combined resources that never existed, and none with SYNC's snapshots. Live, 100 clients received each whole transaction in 36\,ms (median), without ever holding a state that did not exist, where per-resource subscriptions showed such states in 92\% of updates. Twenty editors typing into one document lost no edit with either SYNC or braid-text's CRDT; with SYNC an edit reached the others in 46\,ms against 2.1\,s, with 46\% of the server CPU. Catching up a collection of 500 items took one request and 11.1\,KiB, against 14.0\,KiB for JMAP.
 \end{abstract}
 
 \section{Introduction}
@@ -63,15 +63,16 @@ An earlier version of this proposal, posted to the IETF HTTP working group, defi
   \item Consistent snapshots across resources, confirmed by the server (Section~\ref{sec:consistency}).
   \item Three ways for today's shared caches to carry catch-up: \emph{shared results} (a \texttt{303} redirect to the results at one state), \emph{next URIs} (the client's next catch-up as a \texttt{GET}, the same for every client in the same state), and \emph{links} to immutable updates (Section~\ref{sec:sharing}).
   \item \emph{Watching}: one stream of the net changes to many resources, with transactions delivered whole and access evaluated per event (Section~\ref{sec:watch}).
-  \item \emph{Atomic changes} to several resources with a precondition per resource, and server-side merging of concurrent changes to different parts of JSON, text and binary representations (Section~\ref{sec:writes}).
-  \item A reference implementation and five measurements against \texttt{braid-http}, the Mercure hub and plain HTTP, including where SYNC does not win (Sections~\ref{sec:impl} and~\ref{sec:eval}).
+  \item \emph{Collections}, whose members a client receives without knowing their names, with one baseline for a whole collection that names its members' versions, and \emph{history} on request (Section~\ref{sec:collections}).
+  \item \emph{Atomic changes} to several resources with a precondition per resource, and server-side merging of concurrent changes: of changes to different parts, or of every change, following the edits each version was made with (Section~\ref{sec:writes}).
+  \item A reference implementation and seven measurements against \texttt{braid-http}, \texttt{braid-text}, the Mercure hub, plain HTTP, JMAP and WebDAV collection synchronization, including where SYNC does not win (Sections~\ref{sec:impl} and~\ref{sec:eval}).
 \end{itemize}
 
 \section{Related Work}
 \label{sec:related}
 
 \paragraph{Braid-HTTP.}
-Braid~\cite{braid,braidversions} extends HTTP towards state synchronization: versions are sets of identifiers forming a directed acyclic graph, a \texttt{GET} with \texttt{Parents} returns updates since a version, subscriptions push later updates, \texttt{PUT} carries patches with versions, and merge types resolve concurrent edits. Requests and subscriptions are per resource; a multiplexing extension~\cite{braidmux} carries many subscriptions over one connection. SYNC adopts Braid's versions and \texttt{Version} and \texttt{Parents} fields, and adds what is missing across resources. Braid's merge types resolve concurrent edits to the same part of a resource, which SYNC reports as conflicts.
+Braid~\cite{braid,braidversions} extends HTTP towards state synchronization: versions are sets of identifiers forming a directed acyclic graph, a \texttt{GET} with \texttt{Parents} returns updates since a version, subscriptions push later updates, \texttt{PUT} carries patches with versions, and merge types resolve concurrent edits. Requests and subscriptions are per resource; a multiplexing extension~\cite{braidmux} carries many subscriptions over one connection. SYNC adopts Braid's versions and \texttt{Version} and \texttt{Parents} fields, and adds what is missing across resources. Braid's merge types, such as the diamond-types CRDT behind braid-text, resolve concurrent edits from each character's history and can merge without a server; SYNC merges at the server, following the edits each version was made with, and keeps only recent versions.
 
 \paragraph{Mercure and Events Query.}
 Mercure~\cite{mercure} is a publish/subscribe hub over Server-Sent Events that resumes from a hub-wide event identifier by replaying every event since. Events Query~\cite{eventsquery} uses \texttt{QUERY} to return a representation and notifications for one resource, and lists multi-resource delivery and resumption as out of scope.
@@ -80,7 +81,7 @@ Mercure~\cite{mercure} is a publish/subscribe hub over Server-Sent Events that r
 JMAP~\cite{rfc8620} returns changes since a state string and applies sets of changes within its own object model; OData batches can group operations atomically within its protocol. WebDAV collection synchronization~\cite{rfc6578} provides a token for one collection. GraphQL batches reads without versions or updates. SYNC is a generic format for resources identified by URI, and its atomic changes use a per-resource precondition, like \texttt{If-Match}, across resources.
 
 \paragraph{Snapshots, merging and caching.}
-Databases avoid torn reads with snapshot isolation~\cite{berenson1995}; HTTP has no cross-resource equivalent. Operational transformation~\cite{ellis1989} and CRDTs~\cite{shapiro2011} merge concurrent edits; SYNC's merging is a conservative transformation that applies a change only if it touches parts that did not change. Application sync engines such as Replicache notify clients and let them pull; SYNC's next URIs and event links make the pulled content cacheable by ordinary HTTP caches~\cite{rfc9111}.
+Databases avoid torn reads with snapshot isolation~\cite{berenson1995}; HTTP has no cross-resource equivalent. Operational transformation~\cite{ellis1989} and CRDTs~\cite{shapiro2011} merge concurrent edits; SYNC offers a conservative transformation that applies a change only if it touches parts that did not change, and a merge of every change that transforms a client's edit across the recorded edits of each version since its base, at a server that serializes changes, as server-based operational transformation does. Application sync engines such as Replicache notify clients and let them pull; SYNC's next URIs and event links make the pulled content cacheable by ordinary HTTP caches~\cite{rfc9111}.
 
 \section{Design}
 \label{sec:design}
@@ -134,6 +135,15 @@ All three are subject to per-\texttt{GET} access control and expire when the ser
 
 With \texttt{"watch": true} and \texttt{Accept: text/event-stream}, the server responds with a stream of Server-Sent Events~\cite{html}. The first event brings every requested resource current; each later one carries the net change since the previous one. With \texttt{"consistent": true}, every event is computed from one snapshot of all requested resources, so changes committed together arrive together and the client never holds a combination that did not exist. Access is evaluated for every event. Changes that occur while an event is being written are combined into the next, so a slow reader receives the net change, not a backlog. When the stream breaks, the client sends its request again with the versions it holds; the baselines, not an event identifier, are the point of resumption. With links allowed, an event that several watchers receive can be sent as a link to a shared result, so that a cache serves its content once to all of them.
 
+\subsection{Collections and History}
+\label{sec:collections}
+
+\emph{Collections.} A client cannot request resources it does not know by name. A collection is a resource whose JSON representation names its members (an array of names, or an object whose member names are resource names). With \texttt{"expand"}, the server adds, from the same state (or snapshot), a result for each member the client does not have: one not requested and not a member at the client's version of the collection. When the collection names its members' versions (an object mapping names to versions), the client's version of the collection also gives its version of each member, so the request carries one baseline and the response the changes to every member, as patches; JMAP's state strings~\cite{rfc8620} give the same economy for its object types, with whole objects. Watches follow membership: new members arrive in full in the same event, members that leave are no longer sent, and a member listed before it exists is sent when created. Results per response are bounded (\texttt{Sync-Delta-Complete: ?0} beyond), and members the requester may not read are left out like absent ones.
+
+\emph{History.} By default a client receives the net change. With \texttt{"history": true}, a result carries one update per version since the baseline, in order, when the store can list them; watches then send every version even when they combine changes into one event.
+
+\emph{Compact results.} With \texttt{"unchanged": false} the server omits results for resources that did not change for the client, and with \texttt{"compact": true} it omits \texttt{"status": 200} and a patch's format when it is the first one the client accepts for the resource's media type. The client library asks for both.
+
 \subsection{Atomic Changes}
 \label{sec:writes}
 
@@ -151,6 +161,10 @@ Content-Type: application/sync-changes+json
 
 Each change names the version it was made from. The server applies all changes at one instant, so every snapshot and watcher sees all or none, or applies none, and reports a status per resource: \texttt{412} for a base that is not current, \texttt{409} for a conflict, \texttt{422} for an invalid change, \texttt{424} for a change not applied because another failed. With \texttt{"merge": true}, a change from an older version is applied to the current one when the two touch different parts: JSON Pointer paths for JSON, where all changes within one array conflict because positions shift; ranges for splices, where insertions at the same position are both kept. The response then gives the update from the client's own copy (its base with its change) to the merged version. Repeating a request is made safe by the \texttt{Idempotency-Key} header field~\cite{idempotency}, scoped to the requester.
 
+\paragraph{Merging every change.} With \texttt{"merge": "always"} nothing conflicts. Sequences (text code points, octets, JSON arrays) merge by fixed rules: every unit either side deleted is deleted, every insertion of both is kept, and insertions at the same place are ordered with the server's first. JSON merges member by member, and a value both sides changed takes the client's, the later change; the result reports such meetings with \texttt{"overlapped": true}. The difficulty is knowing what each side did. Comparing versions is ambiguous: when, in \texttt{fox. Next}, one writer replaces \texttt{ox.} with \texttt{<2.7>} and another, concurrently, \texttt{x.\textvisiblespace} with \texttt{<5.3>}, a diff of each version against the base attributes the base's \texttt{.} to both insertions; the merged text can contain it only once, so one insertion is split. (Our writes benchmark lost 1 of 200 edits this way before the change below.) The server therefore records the edit that made each version, as it was made: the client's splices for a direct change, and for a merged one the change as moved onto the version it was applied to. A change from an older version is moved across each version since, one at a time, as in operational transformation~\cite{ellis1989}; versions made outside SYNC are compared. The client's own splices are its edit, refined within their range only when they keep most of what they replace (as a smallest-difference patch can). The response's update is composed from what each step did to the client's copy.
+
+\paragraph{Peers.} A client may name itself (\texttt{"peer"}) in its watch and its changes. The server then treats that watch as holding the versions the change's response gives, and does not stream the change back; it honours this only for a change with the same credentials, since otherwise one requester could hide changes from another.
+
 \section{Reference Implementation}
 \label{sec:impl}
 
@@ -163,46 +177,46 @@ Updates are memoized per store, since a version names one state. After a change,
 The client is built on \texttt{fetch} and runs in browsers and Node.js. It tracks versions, applies results, refuses patches that do not start from what it holds, follows redirects, links and next URIs, watches with automatic resumption, writes with the smallest patch from what it holds, and serializes its state (including its next URI). We verified it in Chromium as well as Node.js.
 
 \paragraph{Tests.}
-222 automated tests cover the protocol, every media-type class, both result formats, consistent snapshots under concurrent writes, the three cacheable forms (determinism, immutability, expiry, access per requester, forgery and bit-flipping, canonical encoding, URI length limits, client fallback), watching (whole transactions, coalescing, removal, access per event, grouping across credentials, resumption, polling fallback), and writes (atomicity, preconditions, merging of JSON, text and binary changes, conflicts, races, idempotent retries per requester). A randomized test checks 400 pairs of concurrent text edits against an oracle. We checked the suite by mutation: removing the HMAC check, ignoring versions in next URIs, grouping watchers regardless of credentials, ignoring conflicts when merging, or applying changes without their preconditions each makes tests fail.
+271 automated tests cover the protocol, every media-type class, both result formats, consistent snapshots under concurrent writes, the three cacheable forms (determinism, immutability, expiry, access per requester, forgery and bit-flipping, canonical encoding, URI length limits, client fallback), watching (whole transactions, coalescing, removal, access per event, grouping across credentials, resumption, polling fallback), writes (atomicity, preconditions, merging of JSON, text and binary changes, conflicts, races, idempotent retries per requester, peers), collections (expansion, snapshots, bounds, membership in watches), and history. Randomized tests check 400 pairs of concurrent text edits against an oracle for each merge mode, 400 writes from stale versions to punctuation-heavy text for broken insertions, composition of edits, and 20000 JSON Patch diffs. We checked the suite by mutation: removing the HMAC check, ignoring versions in next URIs, grouping watchers regardless of credentials, ignoring conflicts when merging, ignoring recorded edits, honouring a peer name from other credentials, or applying changes without their preconditions each makes tests fail.
 
 \section{Evaluation}
 \label{sec:eval}
 
-All measurements run over real sockets through TCP proxies that count bytes and add a 40\,ms round trip, and check every client's final state against the server's. Resources are JSON objects of about 20\,KiB of which a seeded fraction changes per round. The third-party software is \texttt{braid-http}~1.5.1 (with Braid range patches) and the Mercure.rocks hub~1.1.0; nginx~1.27 and Varnish~7.6 act as shared caches. Sizes are in KiB and MiB. Scripts and complete results are in the repository.
+All measurements run over real sockets through TCP proxies that count bytes and add a 40\,ms round trip, and check every client's final state against the server's. Resources are JSON objects of about 20\,KiB of which a seeded fraction changes per round, except where stated. The third-party software is \texttt{braid-http}~1.5.1 (with Braid range patches), \texttt{braid-text}~0.6.6 (Braid's simpleton client and its diamond-types server) and the Mercure.rocks hub~1.1.0; nginx~1.27 and Varnish~7.6 act as shared caches. JMAP and WebDAV collection synchronization are modelled from their RFCs. Sizes are in KiB and MiB. The SYNC client sends what the reference client sends by default: compact results, no results for unchanged resources, and no accept list. Scripts and complete results are in the repository.
 
 \subsection{One Client}
 
 \begin{table}[h]
 \centering
 \footnotesize
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{llrrrrrr}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{llrrrrrrr}
 \toprule
- & & \multicolumn{3}{c}{\textbf{Real software}} & \textbf{Model} & & \\
+ & & \multicolumn{3}{c}{\textbf{Real software}} & \textbf{Model} & & & \\
 \cmidrule(lr){3-5}
-\textbf{Profile} & $(N, L)$ & \textbf{Braid} & \textbf{Braid mux} & \textbf{Mercure} & \textbf{Braid H2} & \textbf{SYNC} & \textbf{GET, KiB} \\
+\textbf{Profile} & $(N, L)$ & \textbf{Braid} & \textbf{Braid mux} & \textbf{Mercure} & \textbf{Braid H2} & \textbf{SYNC} & \textbf{SYNC H2} & \textbf{GET, KiB} \\
 \midrule
-Lab       & (1, 1)    & 6.5  & 16.2  & 6.9   & 4.2  & 5.7  & 20.9 \\
-Lab       & (10, 1)   & 3.4  & 7.5   & 1.6   & 1.2  & 1.4  & 209.4 \\
-Lab       & (100, 1)  & 2.8  & 6.0   & 0.8   & 0.6  & 0.7  & 2094.5 \\
-Lab       & (100, 25) & 22.4 & 38.3  & 19.1  & 14.8 & 15.0 & 2096.5 \\
-Realistic & (1, 1)    & 34.7 & 73.0  & 42.9  & 23.8 & 33.1 & 5.3 \\
-Realistic & (10, 1)   & 22.8 & 38.7  & 8.0   & 9.0  & 3.6  & 53.3 \\
-Realistic & (100, 1)  & 20.4 & 33.0  & 3.5   & 6.7  & 0.9  & 532.9 \\
-Realistic & (100, 25) & 96.2 & 157.9 & 74.6  & 22.8 & 10.5 & 539.5 \\
+Lab       & (1, 1)    & 6.5  & 16.2  & 6.9   & 4.2  & 5.0  & 4.7  & 20.9 \\
+Lab       & (10, 1)   & 3.4  & 7.5   & 1.6   & 1.2  & 1.2  & 1.1  & 209.4 \\
+Lab       & (100, 1)  & 2.8  & 6.0   & 0.8   & 0.6  & 0.6  & 0.6  & 2094.5 \\
+Lab       & (100, 25) & 22.4 & 38.3  & 19.1  & 14.8 & 14.7 & 14.7 & 2096.5 \\
+Realistic & (1, 1)    & 34.7 & 73.0  & 42.9  & 23.8 & 30.1 & 25.8 & 5.3 \\
+Realistic & (10, 1)   & 22.8 & 38.7  & 8.0   & 9.0  & 3.3  & 2.8  & 53.3 \\
+Realistic & (100, 1)  & 20.4 & 33.0  & 3.5   & 6.7  & 0.8  & 0.8  & 532.9 \\
+Realistic & (100, 25) & 96.2 & 157.9 & 74.6  & 22.8 & 10.4 & 10.3 & 539.5 \\
 \midrule
-\multicolumn{2}{l}{Connections at $N=100$} & 100 & 101 & 1 & 1 & 1 & 6 \\
+\multicolumn{2}{l}{Connections at $N=100$} & 100 & 101 & 1 & 1 & 1 & 1 & 6 \\
 \bottomrule
 \end{tabular}
-\caption{One client brings $N$ resources current after $L$ rounds of change: total bytes as a percentage of full \texttt{GET}; lower is better. \emph{Lab}: minimal headers, no compression; \emph{realistic}: bearer token, cookie, browser headers, gzip. ``Braid H2'' models a Braid exchange over HTTP/2, which the Node client cannot use over cleartext; it uses SYNC's update generator.}
+\caption{One client brings $N$ resources current after $L$ rounds of change: total bytes as a percentage of full \texttt{GET}; lower is better. \emph{Lab}: minimal headers, no compression; \emph{realistic}: bearer token, cookie, browser headers, gzip. ``Braid H2'' models a Braid exchange over HTTP/2, which the Node client cannot use over cleartext; ``SYNC H2'' is the same SYNC request over HTTP/2.}
 \label{tab:bytes}
 \end{table}
 
-Table~\ref{tab:bytes} compares single-client catch-up. With minimal headers, SYNC used 15.6\,KiB for 100 resources after one round, the Mercure hub 17.2 and real Braid 58.9 over 100 connections; after 25 rounds SYNC used 314\,KiB against 470 for Braid's range patches and 401 for the hub, because SYNC sends the smaller of a JSON Patch and a Merge Patch. For one resource SYNC was also smallest among the real software. With realistic headers SYNC was smallest in every configuration with more than one resource, partly because neither Braid nor Mercure compresses by default. The HTTP/2 Braid model, which uses SYNC's update generator, one connection and compressed headers, isolates the protocol effect: with minimal headers it sent 1--17\% fewer bytes than SYNC for 10 or more resources (26\% fewer for one), and with realistic headers SYNC sent 13--64\% of its bytes for 10 or more resources.
+Table~\ref{tab:bytes} compares single-client catch-up. With minimal headers, SYNC used 11.9\,KiB for 100 resources after one round, the Mercure hub 17.2 and real Braid 58.9 over 100 connections; after 25 rounds SYNC used 309\,KiB against 470 for Braid's range patches and 401 for the hub. The HTTP/2 Braid model, with one connection, compressed headers and SYNC's update generator, isolates the protocol effect: from 10 resources up SYNC was as small or smaller in every configuration (13.6\,KiB against SYNC's 11.9 for 100 resources after one round), and for one resource the model was 0.1--0.2\,KiB smaller. With realistic headers SYNC was smallest in every configuration with more than one resource, by a factor of 3 to 9 against the model.
 
 \subsection{Torn Reads}
 
-A writer commits a transaction every 5\,ms that changes three related resources together; clients read them 300 times per approach and check invariants that hold in every committed state. With fixed delays (the case most favourable to parallel requests), 1.7\% of parallel \texttt{GET} reads and 3.0\% of Braid reads were torn. With realistic network and store timing, 79.3\% and 82.3\% were, and one SYNC request without a snapshot 60.0\%, because its server read the resources separately. SYNC with \texttt{consistent} was never torn (0 of 300; 95\% CI 0--1.3\%), at the same median latency (57\,ms).
+A writer commits a transaction every 5\,ms that changes three related resources together; clients read them 300 times per approach and check invariants that hold in every committed state. With realistic network and store timing, 82.7\% of parallel \texttt{GET} reads and 80.3\% of parallel Braid reads were torn, and one SYNC request without a snapshot 61.3\%, because its server read the resources separately. SYNC with \texttt{consistent} was never torn (0 of 300; 95\% CI 0--1.3\%), at the same median latency (57\,ms against 58 and 59).
 
 \subsection{Reconnect Storms}
 
@@ -214,11 +228,11 @@ A writer commits a transaction every 5\,ms that changes three related resources 
 \toprule
 \textbf{Approach} & \textbf{Origin KiB} & \textbf{Origin req.} & \textbf{Origin CPU} & \textbf{Req./client} & \textbf{Client p50} \\
 \midrule
-\texttt{GET} (full), cached & 1046 & 50 & 10\,ms & 50 & 398\,ms \\
-Braid, cached & 66 & 50 & 16\,ms & 50 & 487\,ms \\
-Mercure hub & 4404 & 100 & n/a & 1 & 89\,ms \\
-SYNC, inline & 3988 & 100 & 49\,ms & 1 & 88\,ms \\
-SYNC, shared result (303) & 100 & 101 & 38\,ms & 2 & 170\,ms \\
+\texttt{GET} (full), cached & 1046 & 50 & 11\,ms & 50 & 399\,ms \\
+Braid, cached & 66 & 50 & 16\,ms & 50 & 464\,ms \\
+Mercure hub & 4404 & 100 & n/a & 1 & 88\,ms \\
+SYNC, inline & 3981 & 100 & 50\,ms & 1 & 87\,ms \\
+SYNC, shared result (303) & 100 & 101 & 46\,ms & 2 & 168\,ms \\
 \textbf{SYNC, next URI} & \textbf{40} & \textbf{1} & \textbf{12\,ms} & \textbf{1} & \textbf{84\,ms} \\
 \bottomrule
 \end{tabular}
@@ -226,11 +240,11 @@ SYNC, shared result (303) & 100 & 101 & 38\,ms & 2 & 170\,ms \\
 \label{tab:storm}
 \end{table}
 
-Table~\ref{tab:storm} shows 100 clients that were current before an outage reconnecting through a shared cache. Per-resource \texttt{GET}s and Braid requests were made cacheable (for Braid, \texttt{Vary: Parents}). With next URIs, every client sent one \texttt{GET} that the cache answered: the origin received one request and sent 40\,KiB, fewer bytes, requests and CPU than cached Braid, while each client made one request instead of 50 and finished in a sixth of the time. With 500 clients the origin still received one request; the hub then sent 21.5\,MiB. When clients went offline at different times (five distinct states), next URIs reached the origin five times against 97 for Braid, and with links the origin sent 94\,KiB against 99. Shared results reach the same effect for clients without a next URI, at the cost of each client's \texttt{QUERY} reaching the origin.
+Table~\ref{tab:storm} shows 100 clients that were current before an outage reconnecting through a shared cache. Per-resource \texttt{GET}s and Braid requests were made cacheable (for Braid, \texttt{Vary: Parents}). With next URIs, every client sent one \texttt{GET} that the cache answered: the origin received one request and sent 40\,KiB, fewer bytes, requests and CPU than cached Braid, while each client made one request instead of 50 and finished in less than a fifth of the time. With 500 clients the origin still received one request and sent 40\,KiB; the hub then sent 21.5\,MiB. When clients went offline at different times (five distinct states), next URIs reached the origin five times against 97 for Braid, which sent 99\,KiB against SYNC's 132; with links SYNC sent 93\,KiB in 65 requests. Shared results reach the same effect for clients without a next URI, at the cost of each client's \texttt{QUERY} reaching the origin.
 
 \subsection{Live Updates}
 
-100 clients keep 50 resources current while the server commits 10 transactions, each changing several resources. After every update a client applies, its view is checked against the committed states.
+100 clients keep 50 resources current while the server commits 10 transactions, each changing several resources. After every update a client applies, its view is checked against the committed states. Each variant ran three times; times and CPU are medians.
 
 \begin{table}[h]
 \centering
@@ -241,32 +255,58 @@ Table~\ref{tab:storm} shows 100 clients that were current before an outage recon
 \textbf{Approach} & \textbf{Origin MiB} & \textbf{Origin CPU} & \textbf{Whole transaction, p50} & \textbf{Torn views} \\
 \midrule
 \multicolumn{5}{l}{\emph{Every client watches all 50 resources}} \\
-braid-http subscriptions & 20.2 & 785\,ms & 152\,ms & 91.6\% \\
-Mercure, event per resource & 8.7 & 257\,ms & 64\,ms & 91.6\% \\
-Mercure, event per transaction & 7.9 & 103\,ms & 39\,ms & 0\% \\
-SYNC watch & 8.1 & 121\,ms & 38\,ms & 0\% \\
-SYNC watch, links & 0.28 & 142\,ms & 93\,ms & 0\% \\
+braid-http subscriptions & 20.2 & 800\,ms & 156\,ms & 91.6\% \\
+Mercure, event per resource & 8.7 & 256\,ms & 73\,ms & 91.6\% \\
+Mercure, event per transaction & 7.9 & 107\,ms & 39\,ms & 0\% \\
+\textbf{SYNC watch} & 8.0 & \textbf{102\,ms} & \textbf{36\,ms} & \textbf{0\%} \\
+SYNC watch, links & \textbf{0.29} & 124\,ms & 87\,ms & 0\% \\
 \midrule
 \multicolumn{5}{l}{\emph{Each client watches 10 of the 50 resources}} \\
-braid-http subscriptions & 3.9 & 442\,ms & 68\,ms & 59.9\% \\
-Mercure, event per resource & 1.7 & 127\,ms & 49\,ms & 59.9\% \\
-Mercure, event per transaction & 7.4 & 100\,ms & 37\,ms & 0\% \\
-SYNC watch & 1.6 & 155\,ms & 36\,ms & 0\% \\
+braid-http subscriptions & 3.9 & 489\,ms & 72\,ms & 59.9\% \\
+Mercure, event per resource & 1.7 & 126\,ms & 52\,ms & 59.9\% \\
+Mercure, event per transaction & 7.4 & 95\,ms & 36\,ms & 0\% \\
+\textbf{SYNC watch} & \textbf{1.6} & 169\,ms & \textbf{34\,ms} & \textbf{0\%} \\
 \bottomrule
 \end{tabular}
 \caption{Live updates for 100 clients. ``Torn views'': updates after which a client held a combination of resources that never existed. Mercure's CPU is that of the hub's container.}
 \label{tab:live}
 \end{table}
 
-Table~\ref{tab:live} shows that per-resource delivery (Braid subscriptions, one Mercure event per resource) leaves clients holding states that never existed between the parts of a transaction after most updates. A Mercure publisher can keep transactions whole by publishing one event per transaction, and SYNC matches its latency, but every subscriber of any changed resource then receives the whole transaction: when clients watched 10 resources each, the hub sent 7.4\,MiB against SYNC's 1.6\,MiB, including changes to resources clients do not watch and might not be allowed to read. With links, SYNC's origin sent 29 times less than inline, at the cost of one more round trip. Mercure's hub, written in Go, used less CPU than the Node reference server.
+Table~\ref{tab:live} shows that per-resource delivery (Braid subscriptions, one Mercure event per resource) leaves clients holding states that never existed between the parts of a transaction after most updates. A Mercure publisher can keep transactions whole by publishing one event per transaction, but every subscriber of any changed resource then receives the whole transaction: when clients watched 10 resources each, the hub sent 7.4\,MiB against SYNC's 1.6\,MiB, including changes to resources clients do not watch and might not be allowed to read. With every client in the same state, SYNC encodes each event once and used slightly less CPU than the Go hub; when every client watched a different subset, SYNC computed an event per client and used more (169 against 95\,ms). With links, SYNC's origin sent 28 times less than inline, at the cost of one more round trip.
 
 \subsection{Concurrent Writes}
 
-Ten writers transfer units between pairs of 20 accounts while readers read every account. With two conditional \texttt{PUT}s per transfer, undoing the first when the second fails, 91.7\% of reads saw a wrong total and 120 debits were undone; with one atomic SYNC write, no read saw a wrong total, nothing was undone, and transfers completed at 41.5 per second against 22.1. Ten writers then edited one text document concurrently, each edit replacing a few characters with a unique marker. Whole-document \texttt{PUT}s with \texttt{If-Match} lost nothing but needed 900 retries and 6.1\,MiB at 10.8 edits per second; without a condition, 180 of 200 acknowledged edits were lost. SYNC's merged splices lost nothing, needed one retry, transferred 226\,KiB, and ran at 148.7 edits per second.
+Ten writers transfer units between pairs of 20 accounts while readers read every account. With two conditional \texttt{PUT}s per transfer, undoing the first when the second fails, 91.7\% of reads saw a wrong total and 120 debits were undone; with one atomic SYNC write, no read saw a wrong total, nothing was undone, and transfers completed at 41.6 per second against 22.9. Ten writers then edited one text document concurrently, each edit replacing a few characters with a unique marker. Whole-document \texttt{PUT}s with \texttt{If-Match} lost nothing but needed 900 retries and 6.1\,MiB at 11.1 edits per second; without a condition, 180 of 200 acknowledged edits were lost. With \texttt{"merge": "always"} SYNC lost nothing, retried nothing, transferred 186\,KiB, and ran at 154 edits per second (\texttt{"merge": true}: one retry). Before merges followed the recorded edits (Section~\ref{sec:writes}), the same run lost 1 of 200 edits to the ambiguity described there.
+
+\subsection{Collaborative Editing}
+
+\begin{table}[h]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{System} & \textbf{Editors} & \textbf{Lost / dup.} & \textbf{Visible, p50} & \textbf{KiB up / down} & \textbf{Server CPU} & \textbf{Kept} \\
+\midrule
+braid-text & 10 & 0 / 0 & 1835\,ms & 164 / 758 & 1211\,ms & 9.2\,KiB \\
+\textbf{SYNC} & 10 & 0 / 0 & \textbf{47\,ms} & \textbf{146 / 493} & \textbf{834\,ms} & \textbf{7.1\,KiB} \\
+braid-text & 20 & 0 / 0 & 2113\,ms & 332 / 2676 & 1960\,ms & 15.0\,KiB \\
+\textbf{SYNC} & 20 & 0 / 0 & \textbf{46\,ms} & \textbf{300 / 1721} & \textbf{893\,ms} & \textbf{6.9\,KiB} \\
+\bottomrule
+\end{tabular}
+\caption{Editors type 40 edits each into one document (1600 code points), 40\% of them near its start, each seeing the others live; medians of three runs per system. ``Visible'': time until an edit reaches the other editors.}
+\label{tab:collab}
+\end{table}
+
+Ten or twenty editors type into one text document over a 40\,ms round trip, each seeing the others' edits as they arrive, with SYNC (a watch, atomic changes with \texttt{"merge": "always"} and a peer name) and with braid-text. The text consists of unique code points, so the outcome is checked exactly: every unit inserted or in the base is in the final text once if nobody deleted it, and absent otherwise. Both systems kept every edit and converged (Table~\ref{tab:collab}). braid-text's server holds back updates to an editor that sent an edit from an older version, for up to 3\,s, to send fewer messages; SYNC sends each change at once, and an editor's own change returns only in the response to it. SYNC's server kept recent versions as differences, where braid-text keeps the whole CRDT history.
+
+\subsection{Collections}
+
+A client holding a collection of 500 items reconnects after 20 were added, 10 removed and 30 changed (two fields each), without knowing the new items' names. With a collection that names its members' versions, one SYNC request of 0.2\,KiB brought it current with 11.1\,KiB. The JMAP model (changes and two gets with back-references, in one request) needed 0.4 and 14.0\,KiB, returning whole objects for changed items; WebDAV collection synchronization (modelled) returned names only and needed 51 requests over HTTP/2; plain HTTP and Braid needed a request per item (511). With a collection that lists names only, the SYNC request names every item held (10.9\,KiB) and the response is the same size. SYNC's response took 4\,ms longer than JMAP's to compute (88 against 84\,ms), since it computes patches.
 
 \subsection{Limitations}
 
-Everything runs on one machine over loopback with emulated latency, without TLS, packet loss or bandwidth limits, and the data is synthetic. The third-party software runs in default configurations and is driven by code written for this study; Braid's Node client cannot use HTTP/2 over cleartext, so HTTP/2 figures come from a model. Shared caches are nginx and Varnish on the same machine, not a distributed CDN. SYNC's merging reports concurrent edits to the same part of a resource as conflicts, where Braid's merge types resolve them; we did not compare with those. Shared results, next URIs and links help only for data that is the same for every requester; for per-user data they must be private.
+Everything runs on one machine over loopback with emulated latency, without TLS, packet loss or bandwidth limits, and the data is synthetic. The third-party software runs in default configurations and is driven by code written for this study; Braid's Node client cannot use HTTP/2 over cleartext, so HTTP/2 Braid figures come from a model, and JMAP and WebDAV are modelled. Shared caches are nginx and Varnish on the same machine, not a distributed CDN. CPU times on this machine vary between runs, which is why live figures are medians. SYNC merges at the server: unlike braid-text's CRDT, it cannot merge between peers without one, and for versions written outside SYNC it infers edits by comparing versions. Shared results, next URIs and links help only for data that is the same for every requester; for per-user data they must be private.
 
 \section{Security}
 \label{sec:security}
@@ -283,10 +323,10 @@ Everything runs on one machine over loopback with emulated latency, without TLS,
 \label{sec:discussion}
 
 \paragraph{Composition with Braid.}
-SYNC uses Braid's versions and is the multi-resource layer that Braid's per-resource requests, subscriptions and \texttt{PUT} lack: one request, consistent snapshots, transactions delivered whole, atomic writes, and catch-up that caches share. Where Braid is stronger, conflict-free merging of concurrent edits, a resource could declare a Braid merge type that the server applies instead of reporting a conflict; we list this as an open question and intend to pursue it with the Braid authors.
+SYNC uses Braid's versions and is the multi-resource layer that Braid's per-resource requests, subscriptions and \texttt{PUT} lack: one request, consistent snapshots, transactions delivered whole, atomic writes with merging, collections, and catch-up that caches share. Braid's merge types remain stronger where there is no server to serialize changes: peers that merge directly need a CRDT such as diamond-types. A resource could declare a Braid merge type that a SYNC server applies in place of its own rules; we list this as an open question and intend to pursue it with the Braid authors.
 
 \paragraph{Standardization.}
-SYNC is a set of formats for existing methods: standardizing it means registering four media types and three header fields, not a method. The draft specification and its open questions are in the repository.
+SYNC is a set of formats for existing methods: standardizing it means registering four media types and three header fields, not a method. The draft is formatted as an Internet-Draft (\texttt{draft-chauhan-http-sync-00}). The draft specification and its open questions are in the repository.
 
 \section{Conclusion}
 

@@ -1,0 +1,200 @@
+{
+  "N": 500,
+  "A": 20,
+  "D": 10,
+  "U": 30,
+  "rttMs": 40,
+  "reps": 3,
+  "profiles": {
+    "lab": {
+      "title": "Lab: minimal request headers, no compression",
+      "rows": [
+        {
+          "label": "REST: whole list",
+          "key": "restAll",
+          "transport": "h1",
+          "ms": 87.483125,
+          "requests": 1,
+          "up": 94,
+          "down": 133559
+        },
+        {
+          "label": "REST: index + conditional GETs",
+          "key": "restIndex",
+          "transport": "h1",
+          "ms": 3686.4871660000003,
+          "requests": 511,
+          "up": 55077,
+          "down": 87738
+        },
+        {
+          "label": "REST: index + conditional GETs",
+          "key": "restIndex",
+          "transport": "h2",
+          "ms": 153.86933300000055,
+          "requests": 511,
+          "up": 19164,
+          "down": 31157
+        },
+        {
+          "label": "Braid (model): index + GET with Parents per item",
+          "key": "braid",
+          "transport": "h1",
+          "ms": 3662.1848329999993,
+          "requests": 511,
+          "up": 52642,
+          "down": 97999
+        },
+        {
+          "label": "Braid (model): index + GET with Parents per item",
+          "key": "braid",
+          "transport": "h2",
+          "ms": 159.49574999999822,
+          "requests": 511,
+          "up": 19358,
+          "down": 30914
+        },
+        {
+          "label": "WebDAV sync-collection (model, RFC 6578) + GETs",
+          "key": "webdav",
+          "transport": "h1",
+          "ms": 501.10991600000125,
+          "requests": 51,
+          "up": 4560,
+          "down": 30565
+        },
+        {
+          "label": "WebDAV sync-collection (model, RFC 6578) + GETs",
+          "key": "webdav",
+          "transport": "h2",
+          "ms": 131.56624999999985,
+          "requests": 51,
+          "up": 1729,
+          "down": 24131
+        },
+        {
+          "label": "JMAP (model, RFC 8620): changes + get, one request",
+          "key": "jmap",
+          "transport": "h1",
+          "ms": 83.70924999999988,
+          "requests": 1,
+          "up": 452,
+          "down": 14344
+        },
+        {
+          "label": "SYNC: collection naming versions (one baseline)",
+          "key": "syncVersions",
+          "transport": "h1",
+          "ms": 88.46270800000275,
+          "requests": 1,
+          "up": 221,
+          "down": 11348
+        },
+        {
+          "label": "SYNC: collection listing names (a baseline per item held)",
+          "key": "syncList",
+          "transport": "h1",
+          "ms": 85.8292079999992,
+          "requests": 1,
+          "up": 11112,
+          "down": 11650
+        }
+      ]
+    },
+    "realistic": {
+      "title": "Realistic: bearer token + cookie + browser-style headers, gzip",
+      "rows": [
+        {
+          "label": "REST: whole list",
+          "key": "restAll",
+          "transport": "h1",
+          "ms": 93.42795900000056,
+          "requests": 1,
+          "up": 673,
+          "down": 24944
+        },
+        {
+          "label": "REST: index + conditional GETs",
+          "key": "restIndex",
+          "transport": "h1",
+          "ms": 3659.2763749999976,
+          "requests": 511,
+          "up": 350946,
+          "down": 82355
+        },
+        {
+          "label": "REST: index + conditional GETs",
+          "key": "restIndex",
+          "transport": "h2",
+          "ms": 157.43379099999584,
+          "requests": 511,
+          "up": 133298,
+          "down": 25745
+        },
+        {
+          "label": "Braid (model): index + GET with Parents per item",
+          "key": "braid",
+          "transport": "h1",
+          "ms": 3657.3908749999973,
+          "requests": 511,
+          "up": 348511,
+          "down": 94768
+        },
+        {
+          "label": "Braid (model): index + GET with Parents per item",
+          "key": "braid",
+          "transport": "h2",
+          "ms": 163.4095410000009,
+          "requests": 511,
+          "up": 134905,
+          "down": 27655
+        },
+        {
+          "label": "WebDAV sync-collection (model, RFC 6578) + GETs",
+          "key": "webdav",
+          "transport": "h1",
+          "ms": 500.89616699999897,
+          "requests": 51,
+          "up": 34089,
+          "down": 22076
+        },
+        {
+          "label": "WebDAV sync-collection (model, RFC 6578) + GETs",
+          "key": "webdav",
+          "transport": "h2",
+          "ms": 131.2734580000033,
+          "requests": 51,
+          "up": 13283,
+          "down": 15613
+        },
+        {
+          "label": "JMAP (model, RFC 8620): changes + get, one request",
+          "key": "jmap",
+          "transport": "h1",
+          "ms": 84.13345800000388,
+          "requests": 1,
+          "up": 1031,
+          "down": 3362
+        },
+        {
+          "label": "SYNC: collection naming versions (one baseline)",
+          "key": "syncVersions",
+          "transport": "h1",
+          "ms": 87.34308299999975,
+          "requests": 1,
+          "up": 800,
+          "down": 2630
+        },
+        {
+          "label": "SYNC: collection listing names (a baseline per item held)",
+          "key": "syncList",
+          "transport": "h1",
+          "ms": 87.59637500000099,
+          "requests": 1,
+          "up": 11691,
+          "down": 2597
+        }
+      ]
+    }
+  }
+}

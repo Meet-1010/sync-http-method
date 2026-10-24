@@ -10,63 +10,70 @@
         "down": 21360,
         "requests": 1,
         "connections": 1,
-        "ms": 84.50362499999994
+        "ms": 83.47020799999996
       },
       "GET + ETag": {
         "up": 92,
         "down": 21372,
         "requests": 1,
         "connections": 1,
-        "ms": 84.79304200000001
+        "ms": 83.327542
       },
       "Braid model H1": {
         "up": 87,
         "down": 823,
         "requests": 1,
         "connections": 1,
-        "ms": 83.94150000000013
+        "ms": 83.47749999999996
       },
       "Braid model H2": {
         "up": 120,
         "down": 775,
         "requests": 1,
         "connections": 1,
-        "ms": 87.07570899999996
+        "ms": 85.48920800000019
       },
       "Braid real": {
         "up": 194,
         "down": 1191,
         "requests": 1,
         "connections": 1,
-        "ms": 87.39283299999988
+        "ms": 85.90045800000007
       },
       "Braid real mux": {
         "up": 599,
         "down": 2876,
         "requests": 2,
         "connections": 2,
-        "ms": 93.42491700000028
+        "ms": 91.06004200000007
       },
       "Mercure model": {
         "up": 101,
         "down": 881,
         "requests": 1,
         "connections": 1,
-        "ms": 84.22379100000035
+        "ms": 83.17483300000004
       },
       "Mercure real": {
         "up": 189,
         "down": 1298,
         "requests": 1,
         "connections": 1,
-        "ms": 86.91266600000017
+        "ms": 87.21670799999993
       },
       "SYNC": {
-        "up": 269,
-        "down": 959,
+        "up": 230,
+        "down": 833,
         "requests": 1,
         "connections": 1,
-        "ms": 83.35908300000028
+        "ms": 83.28533300000072
+      },
+      "SYNC H2": {
+        "up": 205,
+        "down": 801,
+        "requests": 1,
+        "connections": 1,
+        "ms": 84.97441600000002
       }
     }
   },
@@ -81,63 +88,70 @@
         "down": 21413,
         "requests": 1,
         "connections": 1,
-        "ms": 84.1381250000004
+        "ms": 83.3973330000008
       },
       "GET + ETag": {
         "up": 92,
         "down": 21425,
         "requests": 1,
         "connections": 1,
-        "ms": 84.31812499999978
+        "ms": 83.50724999999875
       },
       "Braid model H1": {
         "up": 87,
         "down": 3290,
         "requests": 1,
         "connections": 1,
-        "ms": 83.88483299999916
+        "ms": 83.76945800000067
       },
       "Braid model H2": {
         "up": 120,
         "down": 3242,
         "requests": 1,
         "connections": 1,
-        "ms": 86.92166600000019
+        "ms": 85.11116599999878
       },
       "Braid real": {
         "up": 194,
         "down": 4571,
         "requests": 1,
         "connections": 1,
-        "ms": 87.01920799999971
+        "ms": 87.0399580000012
       },
       "Braid real mux": {
         "up": 599,
         "down": 8260,
         "requests": 2,
         "connections": 2,
-        "ms": 93.92575000000033
+        "ms": 91.74508400000013
       },
       "Mercure model": {
         "up": 101,
         "down": 3695,
         "requests": 1,
         "connections": 1,
-        "ms": 83.63316699999996
+        "ms": 83.37045799999942
       },
       "Mercure real": {
         "up": 189,
         "down": 4264,
         "requests": 1,
         "connections": 1,
-        "ms": 86.77700000000004
+        "ms": 85.74354099999982
       },
       "SYNC": {
-        "up": 269,
-        "down": 3443,
+        "up": 230,
+        "down": 3317,
         "requests": 1,
         "connections": 1,
-        "ms": 82.99170799999956
+        "ms": 82.4388340000005
+      },
+      "SYNC H2": {
+        "up": 205,
+        "down": 3280,
+        "requests": 1,
+        "connections": 1,
+        "ms": 82.0247500000005
       }
     }
   },
@@ -152,63 +166,70 @@
         "down": 21490,
         "requests": 1,
         "connections": 1,
-        "ms": 82.94441600000027
+        "ms": 81.64391699999942
       },
       "GET + ETag": {
         "up": 92,
         "down": 21503,
         "requests": 1,
         "connections": 1,
-        "ms": 83.58320899999853
+        "ms": 82.80524999999943
       },
       "Braid model H1": {
         "up": 87,
         "down": 11952,
         "requests": 1,
         "connections": 1,
-        "ms": 85.47075000000041
+        "ms": 83.11562499999854
       },
       "Braid model H2": {
         "up": 120,
         "down": 11904,
         "requests": 1,
         "connections": 1,
-        "ms": 88.05400000000009
+        "ms": 84.86675000000105
       },
       "Braid real": {
         "up": 194,
         "down": 16421,
         "requests": 1,
         "connections": 1,
-        "ms": 90.62983300000087
+        "ms": 88.4444999999996
       },
       "Braid real mux": {
         "up": 599,
         "down": 27125,
         "requests": 2,
         "connections": 2,
-        "ms": 95.6026669999992
+        "ms": 95.42449999999917
       },
       "Mercure model": {
         "up": 101,
         "down": 17764,
         "requests": 1,
         "connections": 1,
-        "ms": 85.42033400000219
+        "ms": 83.093667000001
       },
       "Mercure real": {
         "up": 190,
         "down": 19077,
         "requests": 1,
         "connections": 1,
-        "ms": 91.92241699999795
+        "ms": 92.87454200000138
       },
       "SYNC": {
-        "up": 269,
-        "down": 12104,
+        "up": 230,
+        "down": 11978,
         "requests": 1,
         "connections": 1,
-        "ms": 84.30174999999872
+        "ms": 83.42970799999966
+      },
+      "SYNC H2": {
+        "up": 205,
+        "down": 11941,
+        "requests": 1,
+        "connections": 1,
+        "ms": 84.4222090000003
       }
     }
   },
@@ -223,63 +244,70 @@
         "down": 213743,
         "requests": 10,
         "connections": 6,
-        "ms": 132.4060419999987
+        "ms": 132.14395800000057
       },
       "GET + ETag": {
         "up": 920,
         "down": 65029,
         "requests": 10,
         "connections": 6,
-        "ms": 130.68666700000176
+        "ms": 130.71283400000175
       },
       "Braid model H1": {
         "up": 870,
         "down": 3474,
         "requests": 10,
         "connections": 6,
-        "ms": 132.9801660000012
+        "ms": 129.96895799999766
       },
       "Braid model H2": {
         "up": 309,
         "down": 2200,
         "requests": 10,
         "connections": 1,
-        "ms": 91.01470800000243
+        "ms": 87.49062500000218
       },
       "Braid real": {
         "up": 1940,
         "down": 5425,
         "requests": 10,
         "connections": 10,
-        "ms": 94.49237499999799
+        "ms": 94.16441699999996
       },
       "Braid real mux": {
         "up": 3722,
         "down": 12352,
         "requests": 11,
         "connections": 11,
-        "ms": 93.56716700000106
+        "ms": 99.60529200000019
       },
       "Mercure model": {
         "up": 236,
         "down": 2310,
         "requests": 1,
         "connections": 1,
-        "ms": 84.26949999999852
+        "ms": 85.60479100000157
       },
       "Mercure real": {
         "up": 631,
         "down": 2803,
         "requests": 1,
         "connections": 1,
-        "ms": 87.91250000000218
+        "ms": 89.24729200000002
       },
       "SYNC": {
-        "up": 378,
-        "down": 2642,
+        "up": 339,
+        "down": 2186,
         "requests": 1,
         "connections": 1,
-        "ms": 84.69991599999776
+        "ms": 84.61866699999882
+      },
+      "SYNC H2": {
+        "up": 313,
+        "down": 2149,
+        "requests": 1,
+        "connections": 1,
+        "ms": 85.30883299999914
       }
     }
   },
@@ -294,63 +322,70 @@
         "down": 213860,
         "requests": 10,
         "connections": 6,
-        "ms": 125.51566599999933
+        "ms": 124.87362500000017
       },
       "GET + ETag": {
         "up": 920,
         "down": 171456,
         "requests": 10,
         "connections": 6,
-        "ms": 126.96383399999831
+        "ms": 127.77083299999867
       },
       "Braid model H1": {
         "up": 870,
         "down": 11346,
         "requests": 10,
         "connections": 6,
-        "ms": 125.9774580000012
+        "ms": 129.30520800000158
       },
       "Braid model H2": {
         "up": 309,
         "down": 9800,
         "requests": 10,
         "connections": 1,
-        "ms": 85.02149999999892
+        "ms": 88.78712500000256
       },
       "Braid real": {
         "up": 1940,
         "down": 16121,
         "requests": 10,
         "connections": 10,
-        "ms": 85.65762499999983
+        "ms": 94.93475000000035
       },
       "Braid real mux": {
         "up": 3722,
         "down": 30705,
         "requests": 11,
         "connections": 11,
-        "ms": 90.35774999999921
+        "ms": 104.5211249999993
       },
       "Mercure model": {
         "up": 236,
         "down": 10797,
         "requests": 1,
         "connections": 1,
-        "ms": 84.84258300000147
+        "ms": 84.85670799999934
       },
       "Mercure real": {
         "up": 631,
         "down": 11740,
         "requests": 1,
         "connections": 1,
-        "ms": 87.16366700000071
+        "ms": 93.45550000000003
       },
       "SYNC": {
-        "up": 378,
-        "down": 10385,
+        "up": 339,
+        "down": 9823,
         "requests": 1,
         "connections": 1,
-        "ms": 83.29608300000109
+        "ms": 83.17929199999708
+      },
+      "SYNC H2": {
+        "up": 313,
+        "down": 9786,
+        "requests": 1,
+        "connections": 1,
+        "ms": 84.35250000000087
       }
     }
   },
@@ -365,63 +400,70 @@
         "down": 213965,
         "requests": 10,
         "connections": 6,
-        "ms": 126.61566600000151
+        "ms": 127.74104200000147
       },
       "GET + ETag": {
         "up": 920,
         "down": 214086,
         "requests": 10,
         "connections": 6,
-        "ms": 124.63037500000064
+        "ms": 128.92633399999977
       },
       "Braid model H1": {
         "up": 870,
         "down": 41460,
         "requests": 10,
         "connections": 6,
-        "ms": 128.05683399999907
+        "ms": 131.66241699999955
       },
       "Braid model H2": {
         "up": 322,
         "down": 39825,
         "requests": 10,
         "connections": 1,
-        "ms": 92.93016700000226
+        "ms": 88.31804099999863
       },
       "Braid real": {
         "up": 1940,
         "down": 57368,
         "requests": 10,
         "connections": 10,
-        "ms": 104.1584589999984
+        "ms": 95.57454200000211
       },
       "Braid real mux": {
         "up": 3722,
         "down": 96993,
         "requests": 11,
         "connections": 11,
-        "ms": 121.69345800000156
+        "ms": 108.12529100000393
       },
       "Mercure model": {
         "up": 236,
         "down": 50900,
         "requests": 1,
         "connections": 1,
-        "ms": 86.73233299999993
+        "ms": 86.21337500000664
       },
       "Mercure real": {
         "up": 641,
         "down": 53952,
         "requests": 1,
         "connections": 1,
-        "ms": 99.79741699999431
+        "ms": 96.33420900000056
       },
       "SYNC": {
-        "up": 378,
-        "down": 40443,
+        "up": 339,
+        "down": 39840,
         "requests": 1,
         "connections": 1,
-        "ms": 86.28583299999445
+        "ms": 85.8727080000026
+      },
+      "SYNC H2": {
+        "up": 326,
+        "down": 39821,
+        "requests": 1,
+        "connections": 1,
+        "ms": 86.67062500000611
       }
     }
   },
@@ -436,63 +478,70 @@
         "down": 1068731,
         "requests": 50,
         "connections": 6,
-        "ms": 448.1712090000001
+        "ms": 434.46225000000413
       },
       "GET + ETag": {
         "up": 4640,
         "down": 261375,
         "requests": 50,
         "connections": 6,
-        "ms": 439.20762500000274
+        "ms": 430.58550000000105
       },
       "Braid model H1": {
         "up": 4390,
         "down": 15166,
         "requests": 50,
         "connections": 6,
-        "ms": 437.893333
+        "ms": 423.0794999999998
       },
       "Braid model H2": {
         "up": 1189,
         "down": 8409,
         "requests": 50,
         "connections": 1,
-        "ms": 99.6841659999991
+        "ms": 95.9494579999955
       },
       "Braid real": {
         "up": 9740,
         "down": 24178,
         "requests": 50,
         "connections": 50,
-        "ms": 109.57783299999574
+        "ms": 109.5623329999944
       },
       "Braid real mux": {
         "up": 17642,
         "down": 54495,
         "requests": 51,
         "connections": 51,
-        "ms": 114.89191599999322
+        "ms": 121.02916600000026
       },
       "Mercure model": {
         "up": 876,
         "down": 8582,
         "requests": 1,
         "connections": 1,
-        "ms": 89.27033300000039
+        "ms": 83.27820799999608
       },
       "Mercure real": {
         "up": 2631,
         "down": 9414,
         "requests": 1,
         "connections": 1,
-        "ms": 93.41116699999839
+        "ms": 84.2959170000031
       },
       "SYNC": {
-        "up": 898,
-        "down": 9989,
+        "up": 859,
+        "down": 8032,
         "requests": 1,
         "connections": 1,
-        "ms": 88.76812499999505
+        "ms": 82.99866699999984
+      },
+      "SYNC H2": {
+        "up": 833,
+        "down": 7995,
+        "requests": 1,
+        "connections": 1,
+        "ms": 83.75249999999505
       }
     }
   },
@@ -507,63 +556,70 @@
         "down": 1068911,
         "requests": 50,
         "connections": 6,
-        "ms": 440.4544999999998
+        "ms": 416.187582999999
       },
       "GET + ETag": {
         "up": 4640,
         "down": 878153,
         "requests": 50,
         "connections": 6,
-        "ms": 443.6680419999975
+        "ms": 408.6792090000017
       },
       "Braid model H1": {
         "up": 4390,
         "down": 46716,
         "requests": 50,
         "connections": 6,
-        "ms": 460.6057080000028
+        "ms": 407.4138329999987
       },
       "Braid model H2": {
         "up": 1202,
         "down": 38281,
         "requests": 50,
         "connections": 1,
-        "ms": 106.00074999999924
+        "ms": 86.79841699999815
       },
       "Braid real": {
         "up": 9740,
         "down": 66971,
         "requests": 50,
         "connections": 50,
-        "ms": 120.24612499999785
+        "ms": 94.87154200000077
       },
       "Braid real mux": {
         "up": 17642,
         "down": 130376,
         "requests": 51,
         "connections": 51,
-        "ms": 128.72458299999562
+        "ms": 104.30537500000355
       },
       "Mercure model": {
         "up": 876,
         "down": 42486,
         "requests": 1,
         "connections": 1,
-        "ms": 93.66754199999559
+        "ms": 83.33874999999534
       },
       "Mercure real": {
         "up": 2631,
         "down": 45094,
         "requests": 1,
         "connections": 1,
-        "ms": 106.85558300000412
+        "ms": 88.32670899999357
       },
       "SYNC": {
-        "up": 898,
-        "down": 40801,
+        "up": 859,
+        "down": 38259,
         "requests": 1,
         "connections": 1,
-        "ms": 92.23179199999868
+        "ms": 89.79845800000476
+      },
+      "SYNC H2": {
+        "up": 859,
+        "down": 38240,
+        "requests": 1,
+        "connections": 1,
+        "ms": 91.5223330000008
       }
     }
   },
@@ -578,63 +634,70 @@
         "down": 1070443,
         "requests": 50,
         "connections": 6,
-        "ms": 447.2195839999986
+        "ms": 435.32912500000384
       },
       "GET + ETag": {
         "up": 4640,
         "down": 1071046,
         "requests": 50,
         "connections": 6,
-        "ms": 442.44974999999977
+        "ms": 435.52254100000573
       },
       "Braid model H1": {
         "up": 4390,
         "down": 173737,
         "requests": 50,
         "connections": 6,
-        "ms": 469.4247499999983
+        "ms": 435.71250000000146
       },
       "Braid model H2": {
         "up": 1241,
         "down": 164984,
         "requests": 50,
         "connections": 1,
-        "ms": 240.20933300000615
+        "ms": 223.4113339999967
       },
       "Braid real": {
         "up": 9740,
         "down": 240681,
         "requests": 50,
         "connections": 50,
-        "ms": 120.625082999999
+        "ms": 116.0054170000003
       },
       "Braid real mux": {
         "up": 17642,
         "down": 409254,
         "requests": 51,
         "connections": 51,
-        "ms": 150.8406249999971
+        "ms": 152.76962500000081
       },
       "Mercure model": {
         "up": 876,
         "down": 201148,
         "requests": 1,
         "connections": 1,
-        "ms": 102.47149999999965
+        "ms": 93.49837499999558
       },
       "Mercure real": {
         "up": 2681,
         "down": 211859,
         "requests": 1,
         "connections": 1,
-        "ms": 177.04141700000037
+        "ms": 127.37116600000445
       },
       "SYNC": {
-        "up": 898,
-        "down": 167560,
+        "up": 859,
+        "down": 164837,
         "requests": 1,
         "connections": 1,
-        "ms": 95.1909999999989
+        "ms": 93.71583400000236
+      },
+      "SYNC H2": {
+        "up": 963,
+        "down": 164890,
+        "requests": 1,
+        "connections": 1,
+        "ms": 173.74733299999934
       }
     }
   },
@@ -649,63 +712,70 @@
         "down": 2137549,
         "requests": 100,
         "connections": 6,
-        "ms": 799.1157499999972
+        "ms": 784.5377920000028
       },
       "GET + ETag": {
         "up": 9290,
         "down": 352741,
         "requests": 100,
         "connections": 6,
-        "ms": 779.0436670000054
+        "ms": 744.2582079999993
       },
       "Braid model H1": {
         "up": 8790,
         "down": 24818,
         "requests": 100,
         "connections": 6,
-        "ms": 790.8517920000013
+        "ms": 747.0929579999938
       },
       "Braid model H2": {
         "up": 2289,
         "down": 11630,
         "requests": 100,
         "connections": 1,
-        "ms": 102.34145799999533
+        "ms": 99.76270799999475
       },
       "Braid real": {
         "up": 19490,
         "down": 40866,
         "requests": 100,
         "connections": 100,
-        "ms": 114.46725000000151
+        "ms": 111.0480830000015
       },
       "Braid real mux": {
         "up": 35042,
         "down": 94403,
         "requests": 101,
         "connections": 101,
-        "ms": 117.88316599999962
+        "ms": 116.3914999999979
       },
       "Mercure model": {
         "up": 1676,
         "down": 11449,
         "requests": 1,
         "connections": 1,
-        "ms": 93.2486249999929
+        "ms": 87.55058400001144
       },
       "Mercure real": {
         "up": 5231,
         "down": 12429,
         "requests": 1,
         "connections": 1,
-        "ms": 100.01450000000477
+        "ms": 88.45183299999917
       },
       "SYNC": {
-        "up": 1549,
-        "down": 14392,
+        "up": 1510,
+        "down": 10708,
         "requests": 1,
         "connections": 1,
-        "ms": 92.91212499998801
+        "ms": 86.86725000001024
+      },
+      "SYNC H2": {
+        "up": 1483,
+        "down": 10671,
+        "requests": 1,
+        "connections": 1,
+        "ms": 91.22133299999405
       }
     }
   },
@@ -720,63 +790,70 @@
         "down": 2137872,
         "requests": 100,
         "connections": 6,
-        "ms": 805.523583000002
+        "ms": 777.7895830000052
       },
       "GET + ETag": {
         "up": 9290,
         "down": 1479950,
         "requests": 100,
         "connections": 6,
-        "ms": 789.952666000012
+        "ms": 778.864499999996
       },
       "Braid model H1": {
         "up": 8790,
         "down": 83231,
         "requests": 100,
         "connections": 6,
-        "ms": 823.0170839999919
+        "ms": 783.6266659999965
       },
       "Braid model H2": {
         "up": 2302,
         "down": 66958,
         "requests": 100,
         "connections": 1,
-        "ms": 116.34504200000083
+        "ms": 109.76362499999232
       },
       "Braid real": {
         "up": 19490,
         "down": 120081,
         "requests": 100,
         "connections": 100,
-        "ms": 118.25737500000105
+        "ms": 119.03604099999939
       },
       "Braid real mux": {
         "up": 35042,
         "down": 234642,
         "requests": 101,
         "connections": 101,
-        "ms": 140.8384170000063
+        "ms": 138.34333399999014
       },
       "Mercure model": {
         "up": 1676,
         "down": 73726,
         "requests": 1,
         "connections": 1,
-        "ms": 98.3825829999987
+        "ms": 98.54666700000234
       },
       "Mercure real": {
         "up": 5231,
         "down": 77957,
         "requests": 1,
         "connections": 1,
-        "ms": 108.7924170000042
+        "ms": 132.22362500001327
       },
       "SYNC": {
-        "up": 1549,
-        "down": 71451,
+        "up": 1510,
+        "down": 66701,
         "requests": 1,
         "connections": 1,
-        "ms": 97.31808300000557
+        "ms": 96.65145900000061
+      },
+      "SYNC H2": {
+        "up": 1535,
+        "down": 66700,
+        "requests": 1,
+        "connections": 1,
+        "ms": 135.4391670000041
       }
     }
   },
@@ -791,63 +868,70 @@
         "down": 2139591,
         "requests": 100,
         "connections": 6,
-        "ms": 800.6858340000035
+        "ms": 777.793875000003
       },
       "GET + ETag": {
         "up": 9290,
         "down": 2140794,
         "requests": 100,
         "connections": 6,
-        "ms": 806.7158749999944
+        "ms": 780.8939580000006
       },
       "Braid model H1": {
         "up": 8790,
         "down": 332762,
         "requests": 100,
         "connections": 6,
-        "ms": 853.0038749999949
+        "ms": 791.5021670000133
       },
       "Braid model H2": {
         "up": 2393,
         "down": 315141,
         "requests": 100,
         "connections": 1,
-        "ms": 461.1689580000093
+        "ms": 438.45741700001236
       },
       "Braid real": {
         "up": 19490,
         "down": 461379,
         "requests": 100,
         "connections": 100,
-        "ms": 136.2575419999921
+        "ms": 128.5038329999952
       },
       "Braid real mux": {
         "up": 35042,
         "down": 786542,
         "requests": 101,
         "connections": 101,
-        "ms": 169.99474999999802
+        "ms": 179.6006250000064
       },
       "Mercure model": {
         "up": 1676,
         "down": 385504,
         "requests": 1,
         "connections": 1,
-        "ms": 114.51754200000141
+        "ms": 112.11720799999603
       },
       "Mercure real": {
         "up": 5331,
         "down": 405611,
         "requests": 1,
         "connections": 1,
-        "ms": 196.7042919999949
+        "ms": 177.24800000000687
       },
       "SYNC": {
-        "up": 1549,
-        "down": 320136,
+        "up": 1510,
+        "down": 314763,
         "requests": 1,
         "connections": 1,
-        "ms": 105.1128330000065
+        "ms": 101.75824999999895
+      },
+      "SYNC H2": {
+        "up": 1717,
+        "down": 314897,
+        "requests": 1,
+        "connections": 1,
+        "ms": 264.4945000000007
       }
     }
   },
@@ -862,63 +946,70 @@
         "down": 4808,
         "requests": 1,
         "connections": 1,
-        "ms": 84.13450000000012
+        "ms": 83.68741600000067
       },
       "GET + ETag": {
         "up": 671,
         "down": 4820,
         "requests": 1,
         "connections": 1,
-        "ms": 85.43370800001139
+        "ms": 83.70691599999554
       },
       "Braid model H1": {
         "up": 666,
         "down": 823,
         "requests": 1,
         "connections": 1,
-        "ms": 83.2115410000115
+        "ms": 82.79520799999591
       },
       "Braid model H2": {
         "up": 524,
         "down": 775,
         "requests": 1,
         "connections": 1,
-        "ms": 84.05887500000244
+        "ms": 83.13420800000313
       },
       "Braid real": {
         "up": 701,
         "down": 1191,
         "requests": 1,
         "connections": 1,
-        "ms": 85.46124999999302
+        "ms": 83.87583400000585
       },
       "Braid real mux": {
         "up": 1106,
         "down": 2876,
         "requests": 2,
         "connections": 2,
-        "ms": 88.8346659999952
+        "ms": 85.94425000000047
       },
       "Mercure model": {
         "up": 657,
         "down": 881,
         "requests": 1,
         "connections": 1,
-        "ms": 84.73862499999814
+        "ms": 81.40533300000243
       },
       "Mercure real": {
         "up": 1046,
         "down": 1298,
         "requests": 1,
         "connections": 1,
-        "ms": 87.44312500000524
+        "ms": 84.59400000001187
       },
       "SYNC": {
-        "up": 848,
-        "down": 959,
+        "up": 809,
+        "down": 833,
         "requests": 1,
         "connections": 1,
-        "ms": 83.83866700000362
+        "ms": 81.85583300000872
+      },
+      "SYNC H2": {
+        "up": 609,
+        "down": 801,
+        "requests": 1,
+        "connections": 1,
+        "ms": 81.47558299999218
       }
     }
   },
@@ -933,63 +1024,70 @@
         "down": 4865,
         "requests": 1,
         "connections": 1,
-        "ms": 84.07783300000301
+        "ms": 82.42787499999395
       },
       "GET + ETag": {
         "up": 671,
         "down": 4877,
         "requests": 1,
         "connections": 1,
-        "ms": 84.97899999999208
+        "ms": 81.86954200000037
       },
       "Braid model H1": {
         "up": 666,
         "down": 1184,
         "requests": 1,
         "connections": 1,
-        "ms": 84.74541699999827
+        "ms": 81.33229199999187
       },
       "Braid model H2": {
         "up": 524,
         "down": 1108,
         "requests": 1,
         "connections": 1,
-        "ms": 86.57450000000244
+        "ms": 83.67720800000825
       },
       "Braid real": {
         "up": 701,
         "down": 4571,
         "requests": 1,
         "connections": 1,
-        "ms": 85.6583329999994
+        "ms": 82.89383400000224
       },
       "Braid real mux": {
         "up": 1106,
         "down": 8260,
         "requests": 2,
         "connections": 2,
-        "ms": 90.65887499999371
+        "ms": 87.25370800000383
       },
       "Mercure model": {
         "up": 657,
         "down": 3695,
         "requests": 1,
         "connections": 1,
-        "ms": 83.69666699999652
+        "ms": 80.78945800001384
       },
       "Mercure real": {
         "up": 1046,
         "down": 4264,
         "requests": 1,
         "connections": 1,
-        "ms": 85.97712500000489
+        "ms": 82.84475000000384
       },
       "SYNC": {
-        "up": 848,
-        "down": 1273,
+        "up": 809,
+        "down": 1165,
         "requests": 1,
         "connections": 1,
-        "ms": 83.82233300000371
+        "ms": 81.93899999999849
+      },
+      "SYNC H2": {
+        "up": 609,
+        "down": 1110,
+        "requests": 1,
+        "connections": 1,
+        "ms": 83.02416699999594
       }
     }
   },
@@ -1004,63 +1102,70 @@
         "down": 5040,
         "requests": 1,
         "connections": 1,
-        "ms": 84.93716600000334
+        "ms": 81.55095800000709
       },
       "GET + ETag": {
         "up": 671,
         "down": 5053,
         "requests": 1,
         "connections": 1,
-        "ms": 84.97104199999012
+        "ms": 82.15975000000617
       },
       "Braid model H1": {
         "up": 666,
         "down": 3100,
         "requests": 1,
         "connections": 1,
-        "ms": 85.59462500001246
+        "ms": 81.73162500000035
       },
       "Braid model H2": {
         "up": 524,
         "down": 3023,
         "requests": 1,
         "connections": 1,
-        "ms": 87.15066699999443
+        "ms": 83.57133399999293
       },
       "Braid real": {
         "up": 701,
         "down": 16421,
         "requests": 1,
         "connections": 1,
-        "ms": 87.32941700000083
+        "ms": 84.22537500000908
       },
       "Braid real mux": {
         "up": 1106,
         "down": 27125,
         "requests": 2,
         "connections": 2,
-        "ms": 93.18637500000477
+        "ms": 90.90974999999162
       },
       "Mercure model": {
         "up": 657,
         "down": 17764,
         "requests": 1,
         "connections": 1,
-        "ms": 84.40379100000428
+        "ms": 82.03370800000266
       },
       "Mercure real": {
         "up": 1047,
         "down": 19077,
         "requests": 1,
         "connections": 1,
-        "ms": 86.49575000000186
+        "ms": 90.16266699999687
       },
       "SYNC": {
-        "up": 848,
-        "down": 3196,
+        "up": 809,
+        "down": 3087,
         "requests": 1,
         "connections": 1,
-        "ms": 84.5573749999894
+        "ms": 83.31691700000374
+      },
+      "SYNC H2": {
+        "up": 609,
+        "down": 3031,
+        "requests": 1,
+        "connections": 1,
+        "ms": 83.2817500000092
       }
     }
   },
@@ -1075,63 +1180,70 @@
         "down": 48075,
         "requests": 10,
         "connections": 6,
-        "ms": 140.01350000000093
+        "ms": 134.47495899999922
       },
       "GET + ETag": {
         "up": 6710,
         "down": 15358,
         "requests": 10,
         "connections": 6,
-        "ms": 131.5248750000028
+        "ms": 129.16020800000115
       },
       "Braid model H1": {
         "up": 6660,
         "down": 3474,
         "requests": 10,
         "connections": 6,
-        "ms": 131.42629099999613
+        "ms": 127.84487499999523
       },
       "Braid model H2": {
         "up": 2720,
         "down": 2200,
         "requests": 10,
         "connections": 1,
-        "ms": 90.12108300000546
+        "ms": 87.89345800000592
       },
       "Braid real": {
         "up": 7010,
         "down": 5425,
         "requests": 10,
         "connections": 10,
-        "ms": 90.38833299999533
+        "ms": 88.92333299999882
       },
       "Braid real mux": {
         "up": 8792,
         "down": 12352,
         "requests": 11,
         "connections": 11,
-        "ms": 96.39516699999513
+        "ms": 94.47500000000582
       },
       "Mercure model": {
         "up": 792,
         "down": 2310,
         "requests": 1,
         "connections": 1,
-        "ms": 85.86745799999335
+        "ms": 84.53437500000291
       },
       "Mercure real": {
         "up": 1542,
         "down": 2803,
         "requests": 1,
         "connections": 1,
-        "ms": 87.67704100000265
+        "ms": 89.39041699998779
       },
       "SYNC": {
-        "up": 957,
-        "down": 1009,
+        "up": 918,
+        "down": 868,
         "requests": 1,
         "connections": 1,
-        "ms": 85.37837500000023
+        "ms": 84.53875000000698
+      },
+      "SYNC H2": {
+        "up": 717,
+        "down": 813,
+        "requests": 1,
+        "connections": 1,
+        "ms": 86.0388329999987
       }
     }
   },
@@ -1146,63 +1258,70 @@
         "down": 48241,
         "requests": 10,
         "connections": 6,
-        "ms": 138.74637500000244
+        "ms": 136.9825409999903
       },
       "GET + ETag": {
         "up": 6710,
         "down": 38979,
         "requests": 10,
         "connections": 6,
-        "ms": 137.90429099999892
+        "ms": 133.4024999999965
       },
       "Braid model H1": {
         "up": 6660,
         "down": 6919,
         "requests": 10,
         "connections": 6,
-        "ms": 131.7077500000014
+        "ms": 130.0117079999909
       },
       "Braid model H2": {
         "up": 2720,
         "down": 5169,
         "requests": 10,
         "connections": 1,
-        "ms": 92.58641700001317
+        "ms": 87.18162499999744
       },
       "Braid real": {
         "up": 7010,
         "down": 16121,
         "requests": 10,
         "connections": 10,
-        "ms": 95.98008399999526
+        "ms": 92.6387090000062
       },
       "Braid real mux": {
         "up": 8792,
         "down": 30705,
         "requests": 11,
         "connections": 11,
-        "ms": 104.22308399999747
+        "ms": 104.41645900000003
       },
       "Mercure model": {
         "up": 792,
         "down": 10797,
         "requests": 1,
         "connections": 1,
-        "ms": 85.27408400000422
+        "ms": 84.5722919999971
       },
       "Mercure real": {
         "up": 1542,
         "down": 11740,
         "requests": 1,
         "connections": 1,
-        "ms": 92.84308299999975
+        "ms": 92.4065830000036
       },
       "SYNC": {
-        "up": 957,
-        "down": 2618,
+        "up": 918,
+        "down": 2478,
         "requests": 1,
         "connections": 1,
-        "ms": 86.84100000000035
+        "ms": 84.67545800001244
+      },
+      "SYNC H2": {
+        "up": 717,
+        "down": 2422,
+        "requests": 1,
+        "connections": 1,
+        "ms": 85.52787499999977
       }
     }
   },
@@ -1217,63 +1336,70 @@
         "down": 48907,
         "requests": 10,
         "connections": 6,
-        "ms": 136.19287499999336
+        "ms": 136.72262499999488
       },
       "GET + ETag": {
         "up": 6710,
         "down": 49028,
         "requests": 10,
         "connections": 6,
-        "ms": 135.5729580000043
+        "ms": 137.05137500001
       },
       "Braid model H1": {
         "up": 6660,
         "down": 14061,
         "requests": 10,
         "connections": 6,
-        "ms": 137.89383300000918
+        "ms": 133.49199999999837
       },
       "Braid model H2": {
         "up": 2720,
         "down": 11993,
         "requests": 10,
         "connections": 1,
-        "ms": 97.14183399998001
+        "ms": 92.30604199998197
       },
       "Braid real": {
         "up": 7010,
         "down": 57368,
         "requests": 10,
         "connections": 10,
-        "ms": 101.27637499998673
+        "ms": 98.93720899999607
       },
       "Braid real mux": {
         "up": 8792,
         "down": 96993,
         "requests": 11,
         "connections": 11,
-        "ms": 112.79662500001723
+        "ms": 112.64299999998184
       },
       "Mercure model": {
         "up": 792,
         "down": 50900,
         "requests": 1,
         "connections": 1,
-        "ms": 88.38145799998892
+        "ms": 86.87520899999072
       },
       "Mercure real": {
         "up": 1552,
         "down": 53952,
         "requests": 1,
         "connections": 1,
-        "ms": 100.43954200000735
+        "ms": 109.69170899997698
       },
       "SYNC": {
-        "up": 957,
-        "down": 8478,
+        "up": 918,
+        "down": 8344,
         "requests": 1,
         "connections": 1,
-        "ms": 90.08716699999059
+        "ms": 88.02345799998147
+      },
+      "SYNC H2": {
+        "up": 717,
+        "down": 8288,
+        "requests": 1,
+        "connections": 1,
+        "ms": 88.29804199998034
       }
     }
   },
@@ -1288,63 +1414,70 @@
         "down": 240324,
         "requests": 50,
         "connections": 6,
-        "ms": 475.8587090000219
+        "ms": 458.78804200000013
       },
       "GET + ETag": {
         "up": 33590,
         "down": 62666,
         "requests": 50,
         "connections": 6,
-        "ms": 446.8289999999979
+        "ms": 436.06112500000745
       },
       "Braid model H1": {
         "up": 33340,
         "down": 15166,
         "requests": 50,
         "connections": 6,
-        "ms": 436.5228749999951
+        "ms": 421.76029200002085
       },
       "Braid model H2": {
         "up": 12520,
         "down": 8409,
         "requests": 50,
         "connections": 1,
-        "ms": 99.38966700001038
+        "ms": 95.53912500001024
       },
       "Braid real": {
         "up": 35090,
         "down": 24178,
         "requests": 50,
         "connections": 50,
-        "ms": 109.78316599997925
+        "ms": 105.38200000001234
       },
       "Braid real mux": {
         "up": 42992,
         "down": 54495,
         "requests": 51,
         "connections": 51,
-        "ms": 111.78200000000652
+        "ms": 117.62520800001221
       },
       "Mercure model": {
         "up": 1432,
         "down": 8582,
         "requests": 1,
         "connections": 1,
-        "ms": 91.30412499999511
+        "ms": 92.6699999999837
       },
       "Mercure real": {
         "up": 3782,
         "down": 9414,
         "requests": 1,
         "connections": 1,
-        "ms": 93.85020799998892
+        "ms": 101.98920900002122
       },
       "SYNC": {
-        "up": 1477,
-        "down": 2216,
+        "up": 1438,
+        "down": 1956,
         "requests": 1,
         "connections": 1,
-        "ms": 90.9311250000028
+        "ms": 89.26604200000293
+      },
+      "SYNC H2": {
+        "up": 1237,
+        "down": 1900,
+        "requests": 1,
+        "connections": 1,
+        "ms": 90.09275000001071
       }
     }
   },
@@ -1359,63 +1492,70 @@
         "down": 240958,
         "requests": 50,
         "connections": 6,
-        "ms": 460.23775000000023
+        "ms": 461.6820000000007
       },
       "GET + ETag": {
         "up": 33590,
         "down": 199339,
         "requests": 50,
         "connections": 6,
-        "ms": 471.41312499999185
+        "ms": 464.9672079999873
       },
       "Braid model H1": {
         "up": 33340,
         "down": 35146,
         "requests": 50,
         "connections": 6,
-        "ms": 460.104290999996
+        "ms": 433.65995900001144
       },
       "Braid model H2": {
         "up": 12520,
         "down": 26110,
         "requests": 50,
         "connections": 1,
-        "ms": 108.2022500000021
+        "ms": 101.09500000000116
       },
       "Braid real": {
         "up": 35090,
         "down": 66971,
         "requests": 50,
         "connections": 50,
-        "ms": 113.8784169999999
+        "ms": 111.83070900000166
       },
       "Braid real mux": {
         "up": 42992,
         "down": 130376,
         "requests": 51,
         "connections": 51,
-        "ms": 130.11079200002132
+        "ms": 126.85204200001317
       },
       "Mercure model": {
         "up": 1432,
         "down": 42486,
         "requests": 1,
         "connections": 1,
-        "ms": 89.8023749999993
+        "ms": 88.97695899999235
       },
       "Mercure real": {
         "up": 3782,
         "down": 45094,
         "requests": 1,
         "connections": 1,
-        "ms": 94.40970899999957
+        "ms": 96.3520000000135
       },
       "SYNC": {
-        "up": 1477,
-        "down": 7245,
+        "up": 1438,
+        "down": 7022,
         "requests": 1,
         "connections": 1,
-        "ms": 92.06649999998626
+        "ms": 91.42862500000047
+      },
+      "SYNC H2": {
+        "up": 1237,
+        "down": 6966,
+        "requests": 1,
+        "connections": 1,
+        "ms": 93.61437499997555
       }
     }
   },
@@ -1430,63 +1570,70 @@
         "down": 243725,
         "requests": 50,
         "connections": 6,
-        "ms": 479.0578749999986
+        "ms": 459.88891700000386
       },
       "GET + ETag": {
         "up": 33590,
         "down": 244328,
         "requests": 50,
         "connections": 6,
-        "ms": 478.6382909999811
+        "ms": 466.49816600000486
       },
       "Braid model H1": {
         "up": 33340,
         "down": 62751,
         "requests": 50,
         "connections": 6,
-        "ms": 474.7993750000023
+        "ms": 446.0078339999891
       },
       "Braid model H2": {
         "up": 12533,
         "down": 51693,
         "requests": 50,
         "connections": 1,
-        "ms": 114.97775000002002
+        "ms": 107.57874999998603
       },
       "Braid real": {
         "up": 35090,
         "down": 240681,
         "requests": 50,
         "connections": 50,
-        "ms": 119.06641600001603
+        "ms": 117.66187499999069
       },
       "Braid real mux": {
         "up": 42992,
         "down": 409254,
         "requests": 51,
         "connections": 51,
-        "ms": 151.40620799997123
+        "ms": 159.64658300002338
       },
       "Mercure model": {
         "up": 1432,
         "down": 201148,
         "requests": 1,
         "connections": 1,
-        "ms": 99.90358399998513
+        "ms": 96.65787500000442
       },
       "Mercure real": {
         "up": 3832,
         "down": 211859,
         "requests": 1,
         "connections": 1,
-        "ms": 149.42816699997638
+        "ms": 126.95679200001177
       },
       "SYNC": {
-        "up": 1477,
-        "down": 30090,
+        "up": 1438,
+        "down": 29842,
         "requests": 1,
         "connections": 1,
-        "ms": 102.91524999999092
+        "ms": 99.98850000000675
+      },
+      "SYNC H2": {
+        "up": 1237,
+        "down": 29795,
+        "requests": 1,
+        "connections": 1,
+        "ms": 100.19091599999228
       }
     }
   },
@@ -1501,63 +1648,70 @@
         "down": 480611,
         "requests": 100,
         "connections": 6,
-        "ms": 856.4352500000095
+        "ms": 811.5703749999811
       },
       "GET + ETag": {
         "up": 67190,
         "down": 87767,
         "requests": 100,
         "connections": 6,
-        "ms": 793.2307919999876
+        "ms": 767.662583999976
       },
       "Braid model H1": {
         "up": 66690,
         "down": 24818,
         "requests": 100,
         "connections": 6,
-        "ms": 784.6120830000145
+        "ms": 758.1687909999746
       },
       "Braid model H2": {
         "up": 24770,
         "down": 11630,
         "requests": 100,
         "connections": 1,
-        "ms": 102.7079579999845
+        "ms": 103.09216699999524
       },
       "Braid real": {
         "up": 70190,
         "down": 40866,
         "requests": 100,
         "connections": 100,
-        "ms": 110.22041700000409
+        "ms": 112.47608300001593
       },
       "Braid real mux": {
         "up": 85742,
         "down": 94403,
         "requests": 101,
         "connections": 101,
-        "ms": 127.37654100000509
+        "ms": 125.03337499999907
       },
       "Mercure model": {
         "up": 2232,
         "down": 11449,
         "requests": 1,
         "connections": 1,
-        "ms": 93.58787499999744
+        "ms": 91.05574999999953
       },
       "Mercure real": {
         "up": 6682,
         "down": 12429,
         "requests": 1,
         "connections": 1,
-        "ms": 95.24058299997705
+        "ms": 101.93379100001766
       },
       "SYNC": {
-        "up": 2128,
-        "down": 2716,
+        "up": 2089,
+        "down": 2287,
         "requests": 1,
         "connections": 1,
-        "ms": 91.64995900000213
+        "ms": 91.88879199998337
+      },
+      "SYNC H2": {
+        "up": 1887,
+        "down": 2231,
+        "requests": 1,
+        "connections": 1,
+        "ms": 92.57220799999777
       }
     }
   },
@@ -1572,63 +1726,70 @@
         "down": 481704,
         "requests": 100,
         "connections": 6,
-        "ms": 859.338791999995
+        "ms": 844.1682499999879
       },
       "GET + ETag": {
         "up": 67190,
         "down": 337483,
         "requests": 100,
         "connections": 6,
-        "ms": 844.5095420000143
+        "ms": 822.6208329999936
       },
       "Braid model H1": {
         "up": 66690,
         "down": 60617,
         "requests": 100,
         "connections": 6,
-        "ms": 826.59375
+        "ms": 787.561458000011
       },
       "Braid model H2": {
         "up": 24783,
         "down": 43084,
         "requests": 100,
         "connections": 1,
-        "ms": 120.94445900002029
+        "ms": 112.47049999999581
       },
       "Braid real": {
         "up": 70190,
         "down": 120081,
         "requests": 100,
         "connections": 100,
-        "ms": 122.05141699998057
+        "ms": 117.11216700001387
       },
       "Braid real mux": {
         "up": 85742,
         "down": 234642,
         "requests": 101,
         "connections": 101,
-        "ms": 136.93275000000722
+        "ms": 146.7034579999745
       },
       "Mercure model": {
         "up": 2232,
         "down": 73726,
         "requests": 1,
         "connections": 1,
-        "ms": 98.3808330000029
+        "ms": 96.76945900000283
       },
       "Mercure real": {
         "up": 6682,
         "down": 77957,
         "requests": 1,
         "connections": 1,
-        "ms": 100.56270800001221
+        "ms": 106.33866700000362
       },
       "SYNC": {
-        "up": 2128,
-        "down": 11281,
+        "up": 2089,
+        "down": 10885,
         "requests": 1,
         "connections": 1,
-        "ms": 94.69220799999312
+        "ms": 95.19983299999149
+      },
+      "SYNC H2": {
+        "up": 1887,
+        "down": 10829,
+        "requests": 1,
+        "connections": 1,
+        "ms": 97.79883400001563
       }
     }
   },
@@ -1643,63 +1804,70 @@
         "down": 487374,
         "requests": 100,
         "connections": 6,
-        "ms": 863.2587919999787
+        "ms": 845.2477920000092
       },
       "GET + ETag": {
         "up": 67190,
         "down": 488577,
         "requests": 100,
         "connections": 6,
-        "ms": 878.5109159999993
+        "ms": 855.6774999999907
       },
       "Braid model H1": {
         "up": 66690,
         "down": 123409,
         "requests": 100,
         "connections": 6,
-        "ms": 856.2232080000103
+        "ms": 799.0300409999909
       },
       "Braid model H2": {
         "up": 24796,
         "down": 101160,
         "requests": 100,
         "connections": 1,
-        "ms": 179.99179200001527
+        "ms": 165.213791999995
       },
       "Braid real": {
         "up": 70190,
         "down": 461379,
         "requests": 100,
         "connections": 100,
-        "ms": 131.55279199997312
+        "ms": 128.88275000001886
       },
       "Braid real mux": {
         "up": 85742,
         "down": 786542,
         "requests": 101,
         "connections": 101,
-        "ms": 181.49166600001627
+        "ms": 179.0280410000123
       },
       "Mercure model": {
         "up": 2232,
         "down": 385504,
         "requests": 1,
         "connections": 1,
-        "ms": 115.06958299997495
+        "ms": 111.26954199999454
       },
       "Mercure real": {
         "up": 6782,
         "down": 405611,
         "requests": 1,
         "connections": 1,
-        "ms": 263.60599999999977
+        "ms": 216.51712500001304
       },
       "SYNC": {
-        "up": 2128,
-        "down": 55623,
+        "up": 2089,
+        "down": 55219,
         "requests": 1,
         "connections": 1,
-        "ms": 113.61766600000556
+        "ms": 109.81391699999222
+      },
+      "SYNC H2": {
+        "up": 1913,
+        "down": 55190,
+        "requests": 1,
+        "connections": 1,
+        "ms": 110.80099999997765
       }
     }
   }

@@ -1,0 +1,2730 @@
+<!DOCTYPE html>
+<html lang="en" class="Internet-Draft">
+<head>
+<meta charset="utf-8">
+<meta content="Common,Latin" name="scripts">
+<meta content="initial-scale=1.0" name="viewport">
+<title>SYNC: Consistent, Cacheable Synchronization of Many HTTP Resources</title>
+<meta content="Meet Chauhan" name="author">
+<meta content="
+       This document defines SYNC, a format for the HTTP QUERY method (RFC 10008), and a companion format for POST, with which a client keeps copies of many resources synchronized with a server. In one request the client states the version it holds of each resource; the server answers each independently with a patch from that version, an indication that nothing changed, or the full representation, and can keep sending the net changes as they happen. Resources may have any media type, and versions may be sets of identifiers, so causal histories are supported. A client can ask for every result to come from one consistent state of the server, so that related resources are never combined in a way that never existed; can receive the members of collections it does not know by name, and every intermediate version when it needs them; and can change several resources atomically, with the server merging concurrent changes, either only where they touch different parts or always. Results are designed for ordinary shared caches: the server can redirect clients in the same state to one resource holding their results, name in each response the URI of the client's next catch-up, and return large updates as links to immutable resources, so that a population of clients is served by caches rather than by the origin. This document does not define a new HTTP method. 
+    " name="description">
+<meta content="xml2rfc 3.34.1" name="generator">
+<meta content="HTTP" name="keyword">
+<meta content="QUERY" name="keyword">
+<meta content="synchronization" name="keyword">
+<meta content="caching" name="keyword">
+<meta content="delta" name="keyword">
+<meta content="draft-chauhan-http-sync-00" name="ietf.draft">
+<!-- Generator version information:
+  xml2rfc 3.34.1
+    Python 3.14.7
+    ConfigArgParse 1.8.0
+    google-i18n-address 3.1.1
+    intervaltree 3.2.1
+    Jinja2 3.1.6
+    lxml 6.1.3
+    natsort 8.4.0
+    platformdirs 4.13.5
+    pycountry 26.2.16
+    PyYAML 6.0.3
+    requests 2.34.2
+    wcwidth 0.9.3
+-->
+<link href="draft-chauhan-http-sync-00.xml" rel="alternate" type="application/rfc+xml">
+<link href="#copyright" rel="license">
+<style type="text/css">/*
+
+  NOTE: Changes at the bottom of this file overrides some earlier settings.
+
+  Once the style has stabilized and has been adopted as an official RFC style,
+  this can be consolidated so that style settings occur only in one place, but
+  for now the contents of this file consists first of the initial CSS work as
+  provided to the RFC Formatter (xml2rfc) work, followed by itemized and
+  commented changes found necessary during the development of the v3
+  formatters.
+
+*/
+
+/* fonts */
+@import url('https://static.ietf.org/fonts/noto-sans/import.css'); /* Sans-serif */
+@import url('https://static.ietf.org/fonts/noto-serif/import.css'); /* Serif (print) */
+@import url('https://static.ietf.org/fonts/roboto-mono/import.css'); /* Monospace */
+
+:root {
+  --font-sans: 'Noto Sans', Arial, Helvetica, sans-serif;
+  --font-serif: 'Noto Serif', 'Times', 'Times New Roman', serif;
+  --font-mono: 'Roboto Mono', Courier, 'Courier New', monospace;
+}
+
+@viewport {
+  zoom: 1.0;
+}
+@-ms-viewport {
+  width: extend-to-zoom;
+  zoom: 1.0;
+}
+/* general and mobile first */
+html {
+}
+body {
+  max-width: 90%;
+  margin: 1.5em auto;
+  color: #222;
+  background-color: #fff;
+  font-size: 14px;
+  font-family: var(--font-sans);
+  line-height: 1.6;
+  scroll-behavior: smooth;
+  overflow-wrap: break-word;
+}
+.ears {
+  display: none;
+}
+
+/* headings */
+#title, h1, h2, h3, h4, h5, h6 {
+  margin: 1em 0 0.5em;
+  font-weight: bold;
+  line-height: 1.3;
+}
+#title {
+  clear: both;
+  border-bottom: 1px solid #ddd;
+  margin: 0 0 0.5em 0;
+  padding: 1em 0 0.5em;
+}
+.author {
+  padding-bottom: 4px;
+}
+h1 {
+  font-size: 26px;
+  margin: 1em 0;
+}
+h2 {
+  font-size: 22px;
+  margin-top: -20px;  /* provide offset for in-page anchors */
+  padding-top: 33px;
+}
+h3 {
+  font-size: 18px;
+  margin-top: -36px;  /* provide offset for in-page anchors */
+  padding-top: 42px;
+}
+h4 {
+  font-size: 16px;
+  margin-top: -36px;  /* provide offset for in-page anchors */
+  padding-top: 42px;
+}
+h5, h6 {
+  font-size: 14px;
+}
+#n-copyright-notice {
+  border-bottom: 1px solid #ddd;
+  padding-bottom: 1em;
+  margin-bottom: 1em;
+}
+/* general structure */
+p {
+  padding: 0;
+  margin: 0 0 1em 0;
+  text-align: left;
+}
+div, span {
+  position: relative;
+}
+div {
+  margin: 0;
+}
+.alignRight.art-text {
+  background-color: #f9f9f9;
+  border: 1px solid #eee;
+  border-radius: 3px;
+  padding: 1em 1em 0;
+  margin-bottom: 1.5em;
+}
+.alignRight.art-text pre {
+  padding: 0;
+}
+.alignRight {
+  margin: 1em 0;
+}
+.alignRight > *:first-child {
+  border: none;
+  margin: 0;
+  float: right;
+  clear: both;
+}
+.alignRight > *:nth-child(2) {
+  clear: both;
+  display: block;
+  border: none;
+}
+svg {
+  display: block;
+}
+@media print {
+  svg {
+    max-height: 850px;
+    max-width: 660px;
+  }
+}
+svg[font-family~="serif" i], svg [font-family~="serif" i] {
+  font-family: var(--font-serif);
+}
+svg[font-family~="sans-serif" i], svg [font-family~="sans-serif" i] {
+  font-family: var(--font-sans);
+}
+svg[font-family~="monospace" i], svg [font-family~="monospace" i] {
+  font-family: var(--font-mono);
+}
+.alignCenter.art-text {
+  background-color: #f9f9f9;
+  border: 1px solid #eee;
+  border-radius: 3px;
+  padding: 1em 1em 0;
+  margin-bottom: 1.5em;
+}
+.alignCenter.art-text pre {
+  padding: 0;
+}
+.alignCenter {
+  margin: 1em 0;
+}
+.alignCenter > *:first-child {
+  display: table;
+  border: none;
+  margin: 0 auto;
+}
+
+/* lists */
+ol, ul {
+  padding: 0;
+  margin: 0 0 1em 2em;
+}
+ol ol, ul ul, ol ul, ul ol {
+  margin-left: 1em;
+}
+li {
+  margin: 0 0 0.25em 0;
+}
+.ulCompact li {
+  margin: 0;
+}
+ul.empty, .ulEmpty {
+  list-style-type: none;
+}
+ul.empty li, .ulEmpty li {
+  margin-top: 0.5em;
+}
+ul.ulBare, li.ulBare {
+  margin-left: 0em !important;
+}
+ul.compact, .ulCompact,
+ol.compact, .olCompact {
+  line-height: 100%;
+  margin: 0 0 0 2em;
+}
+
+/* definition lists */
+dl {
+}
+dl > dt {
+  float: left;
+  margin-right: 1em;
+}
+/* 
+dl.nohang > dt {
+  float: none;
+}
+*/
+dl > dd {
+  margin-bottom: .8em;
+  min-height: 1.3em;
+}
+dl.compact > dd, .dlCompact > dd {
+  margin-bottom: 0em;
+}
+dl > dd > dl {
+  margin-top: 0.5em;
+  margin-bottom: 0em;
+}
+
+/* links */
+a {
+  text-decoration: none;
+}
+a[href] {
+  color: #22e; /* Arlen: WCAG 2019 */
+}
+a[href]:hover {
+  background-color: #f2f2f2;
+}
+figcaption a[href],
+a[href].selfRef {
+  color: #222;
+}
+/* XXX probably not this:
+a.selfRef:hover {
+  background-color: transparent;
+  cursor: default;
+} */
+
+/* Figures */
+tt, code, pre {
+  background-color: #f9f9f9;
+  font-family: var(--font-mono);
+}
+pre {
+  border: 1px solid #eee;
+  margin: 0;
+  padding: 1em;
+}
+img {
+  max-width: 100%;
+}
+figure {
+  margin: 0;
+}
+figure blockquote {
+  margin: 0.8em 0.4em 0.4em;
+}
+figcaption {
+  font-style: italic;
+  margin: 0 0 1em 0;
+}
+@media screen {
+  pre {
+    overflow-x: auto;
+    max-width: 100%;
+    max-width: calc(100% - 22px);
+  }
+}
+
+/* aside, blockquote */
+aside, blockquote {
+  margin-left: 0;
+  padding: 1.2em 2em;
+}
+blockquote {
+  background-color: #f9f9f9;
+  color: #111; /* Arlen: WCAG 2019 */
+  border: 1px solid #ddd;
+  border-radius: 3px;
+  margin: 1em 0;
+}
+blockquote > *:last-child {
+  margin-bottom: 0;
+}
+cite {
+  display: block;
+  text-align: right;
+  font-style: italic;
+}
+.xref {
+  overflow-wrap: normal;
+}
+
+/* tables */
+table {
+  width: 100%;
+  margin: 0 0 1em;
+  border-collapse: collapse;
+  border: 1px solid #eee;
+}
+th, td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.5em 0.75em;
+}
+th {
+  text-align: left;
+  background-color: #e9e9e9;
+}
+tr:nth-child(2n+1) > td {
+  background-color: #f5f5f5;
+}
+table caption {
+  font-style: italic;
+  margin: 0;
+  padding: 0;
+  text-align: left;
+}
+table p {
+  /* XXX to avoid bottom margin on table row signifiers. If paragraphs should
+     be allowed within tables more generally, it would be far better to select on a class. */
+  margin: 0;
+}
+sub,
+sup {
+ white-space: nowrap;
+}
+
+/* pilcrow */
+a.pilcrow {
+  color: #666; /* Arlen: AHDJ 2019 */
+  text-decoration: none;
+  visibility: hidden;
+  user-select: none;
+  -ms-user-select: none;
+  -o-user-select:none;
+  -moz-user-select: none;
+  -khtml-user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+@media screen {
+  aside:hover > a.pilcrow,
+  p:hover > a.pilcrow,
+  blockquote:hover > a.pilcrow,
+  div:hover > a.pilcrow,
+  li:hover > a.pilcrow,
+  pre:hover > a.pilcrow {
+    visibility: visible;
+  }
+  a.pilcrow:hover {
+    background-color: transparent;
+  }
+}
+
+/* misc */
+hr {
+  border: 0;
+  border-top: 1px solid #eee;
+}
+.bcp14 {
+  font-variant: small-caps;
+}
+
+.role {
+  font-variant: all-small-caps;
+}
+
+/* info block */
+#identifiers {
+  margin: 0;
+  font-size: 0.9em;
+}
+#identifiers dt {
+  width: 3em;
+  clear: left;
+}
+#identifiers dd {
+  float: left;
+  margin-bottom: 0;
+}
+/* Fix PDF info block run off issue */
+@media print {
+  #identifiers dd {
+    max-width: 100%;
+  }
+}
+#identifiers .authors .author {
+  display: inline-block;
+  margin-right: 1.5em;
+}
+#identifiers .authors .org {
+  font-style: italic;
+}
+
+/* The prepared/rendered info at the very bottom of the page */
+.docInfo {
+  color: #666; /* Arlen: WCAG 2019 */
+  font-size: 0.9em;
+  font-style: italic;
+  margin-top: 2em;
+}
+.docInfo .prepared {
+  float: left;
+}
+.docInfo .prepared {
+  float: right;
+}
+
+/* table of contents */
+#toc  {
+  padding: 0.75em 0 2em 0;
+  margin-bottom: 1em;
+}
+nav.toc ul {
+  margin: 0 0.5em 0 0;
+  padding: 0;
+  list-style: none;
+}
+nav.toc li {
+  line-height: 1.3em;
+  margin: 0.75em 0;
+  padding-left: 1.2em;
+  text-indent: -1.2em;
+}
+/* references */
+.references dt {
+  text-align: right;
+  font-weight: bold;
+  min-width: 7em;
+}
+.references dd {
+  margin-left: 8em;
+  overflow: auto;
+}
+
+.refInstance {
+  margin-bottom: 1.25em;
+}
+
+.refSubseries {
+  margin-bottom: 1.25em;
+}
+
+.references .ascii {
+  margin-bottom: 0.25em;
+}
+
+/* index */
+.index ul {
+  margin: 0 0 0 1em;
+  padding: 0;
+  list-style: none;
+}
+.index ul ul {
+  margin: 0;
+}
+.index li {
+  margin: 0;
+  text-indent: -2em;
+  padding-left: 2em;
+  padding-bottom: 5px;
+}
+.indexIndex {
+  margin: 0.5em 0 1em;
+}
+.index a {
+  font-weight: 700;
+}
+/* make the index two-column on all but the smallest screens */
+@media (min-width: 600px) {
+  .index ul {
+    -moz-column-count: 2;
+    -moz-column-gap: 20px;
+  }
+  .index ul ul {
+    -moz-column-count: 1;
+    -moz-column-gap: 0;
+  }
+}
+
+/* authors */
+address.vcard {
+  font-style: normal;
+  margin: 1em 0;
+}
+
+address.vcard .nameRole {
+  font-weight: 700;
+  margin-left: 0;
+}
+address.vcard .label {
+  font-family: var(--font-sans);
+  margin: 0.5em 0;
+}
+address.vcard .type {
+  display: none;
+}
+.alternative-contact {
+  margin: 1.5em 0 1em;
+}
+hr.addr {
+  border-top: 1px dashed;
+  margin: 0;
+  color: #ddd;
+  max-width: calc(100% - 16px);
+}
+
+/* temporary notes */
+.rfcEditorRemove::before {
+  position: absolute;
+  top: 0.2em;
+  right: 0.2em;
+  padding: 0.2em;
+  content: "The RFC Editor will remove this note";
+  color: #9e2a00; /* Arlen: WCAG 2019 */
+  background-color: #ffd; /* Arlen: WCAG 2019 */
+}
+.rfcEditorRemove {
+  position: relative;
+  padding-top: 1.8em;
+  background-color: #ffd; /* Arlen: WCAG 2019 */
+  border-radius: 3px;
+}
+.cref {
+  background-color: #ffd; /* Arlen: WCAG 2019 */
+  padding: 2px 4px;
+}
+.crefSource {
+  font-style: italic;
+}
+/* alternative layout for smaller screens */
+@media screen and (max-width: 1023px) {
+  body {
+    padding-top: 2em;
+  }
+  #title {
+    padding: 1em 0;
+  }
+  h1 {
+    font-size: 24px;
+  }
+  h2 {
+    font-size: 20px;
+    margin-top: -18px;  /* provide offset for in-page anchors */
+    padding-top: 38px;
+  }
+  #identifiers dd {
+    max-width: 60%;
+  }
+  #toc {
+    position: fixed;
+    z-index: 2;
+    top: 0;
+    right: 0;
+    padding: 0;
+    margin: 0;
+    background-color: inherit;
+    border-bottom: 1px solid #ccc;
+  }
+  #toc h2 {
+    margin: -1px 0 0 0;
+    padding: 4px 0 4px 6px;
+    padding-right: 1em;
+    min-width: 190px;
+    font-size: 1.1em;
+    text-align: right;
+    background-color: #444;
+    color: white;
+    cursor: pointer;
+  }
+  #toc h2::before { /* css hamburger */
+    float: right;
+    position: relative;
+    width: 1em;
+    height: 1px;
+    left: -164px;
+    margin: 6px 0 0 0;
+    background: white none repeat scroll 0 0;
+    box-shadow: 0 4px 0 0 white, 0 8px 0 0 white;
+    content: "";
+  }
+  #toc nav {
+    display: none;
+    padding: 0.5em 1em 1em;
+    overflow: auto;
+    height: calc(100vh - 48px);
+    border-left: 1px solid #ddd;
+  }
+}
+
+/* alternative layout for wide screens */
+@media screen and (min-width: 1024px) {
+  body {
+    max-width: 724px;
+    margin: 42px auto;
+    padding-left: 1.5em;
+    padding-right: 29em;
+  }
+  #toc {
+    position: fixed;
+    top: 42px;
+    right: 42px;
+    width: 25%;
+    margin: 0;
+    padding: 0 1em;
+    z-index: 1;
+  }
+  #toc h2 {
+    border-top: none;
+    border-bottom: 1px solid #ddd;
+    font-size: 1em;
+    font-weight: normal;
+    margin: 0;
+    padding: 0.25em 1em 1em 0;
+  }
+  #toc nav {
+    display: block;
+    height: calc(90vh - 84px);
+    bottom: 0;
+    padding: 0.5em 0 0;
+    overflow: auto;
+  }
+  img { /* future proofing */
+    max-width: 100%;
+    height: auto;
+  }
+}
+
+/* pagination */
+@media print {
+  body {
+    width: 100%;
+  }
+  p {
+    orphans: 3;
+    widows: 3;
+  }
+  #n-copyright-notice {
+    border-bottom: none;
+  }
+  #toc, #n-introduction {
+    page-break-before: always;
+  }
+  #toc {
+    border-top: none;
+    padding-top: 0;
+  }
+  figure, pre {
+    page-break-inside: avoid;
+  }
+  figure {
+    overflow: scroll;
+  }
+  .breakable pre {
+    break-inside: auto;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    page-break-after: avoid;
+  }
+  h2+*, h3+*, h4+*, h5+*, h6+* {
+    page-break-before: avoid;
+  }
+  pre {
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    font-size: 10pt;
+  }
+  table {
+    border: 1px solid #ddd;
+  }
+  td {
+    border-top: 1px solid #ddd;
+  }
+}
+
+/* This is commented out here, as the string-set: doesn't
+   pass W3C validation currently */
+/*
+.ears thead .left {
+  string-set: ears-top-left content();
+}
+
+.ears thead .center {
+  string-set: ears-top-center content();
+}
+
+.ears thead .right {
+  string-set: ears-top-right content();
+}
+
+.ears tfoot .left {
+  string-set: ears-bottom-left content();
+}
+
+.ears tfoot .center {
+  string-set: ears-bottom-center content();
+}
+
+.ears tfoot .right {
+  string-set: ears-bottom-right content();
+}
+*/
+
+@page :first {
+  padding-top: 0;
+  @top-left {
+    content: normal;
+    border: none;
+  }
+  @top-center {
+    content: normal;
+    border: none;
+  }
+  @top-right {
+    content: normal;
+    border: none;
+  }
+}
+
+@page {
+  size: A4;
+  margin-bottom: 45mm;
+  padding-top: 20px;
+  /* The following is commented out here, but set appropriately by in code, as
+     the content depends on the document */
+  /*
+  @top-left {
+    content: 'Internet-Draft';
+    vertical-align: bottom;
+    border-bottom: solid 1px #ccc;
+  }
+  @top-left {
+    content: string(ears-top-left);
+    vertical-align: bottom;
+    border-bottom: solid 1px #ccc;
+  }
+  @top-center {
+    content: string(ears-top-center);
+    vertical-align: bottom;
+    border-bottom: solid 1px #ccc;
+  }
+  @top-right {
+    content: string(ears-top-right);
+    vertical-align: bottom;
+    border-bottom: solid 1px #ccc;
+  }
+  @bottom-left {
+    content: string(ears-bottom-left);
+    vertical-align: top;
+    border-top: solid 1px #ccc;
+  }
+  @bottom-center {
+    content: string(ears-bottom-center);
+    vertical-align: top;
+    border-top: solid 1px #ccc;
+  }
+  @bottom-right {
+      content: '[Page ' counter(page) ']';
+      vertical-align: top;
+      border-top: solid 1px #ccc;
+  }
+  */
+
+}
+
+/* Changes introduced to fix issues found during implementation */
+/* Make sure links are clickable even if overlapped by following H* */
+a {
+  z-index: 2;
+}
+/* Separate body from document info even without intervening H1 */
+section {
+  clear: both;
+}
+
+
+/* Top align author divs, to avoid names without organization dropping level with org names */
+.author {
+  vertical-align: top;
+}
+
+/* Leave room in document info to show Internet-Draft on one line */
+#identifiers dt {
+  width: 8em;
+}
+
+/* Don't waste quite as much whitespace between label and value in doc info */
+#identifiers dd {
+  margin-left: 1em;
+}
+
+/* Give floating toc a background color (needed when it's a div inside section */
+#toc {
+  background-color: white;
+}
+
+/* Make the collapsed ToC header render white on gray also when it's a link */
+@media screen and (max-width: 1023px) {
+  #toc h2 a,
+  #toc h2 a:link,
+  #toc h2 a:focus,
+  #toc h2 a:hover,
+  #toc a.toplink,
+  #toc a.toplink:hover {
+    color: white;
+    background-color: #444;
+    text-decoration: none;
+  }
+}
+
+/* Give the bottom of the ToC some whitespace */
+@media screen and (min-width: 1024px) {
+  #toc {
+    padding: 0 0 1em 1em;
+  }
+}
+
+/* Style section numbers with more space between number and title */
+.section-number {
+  padding-right: 0.5em;
+}
+
+/* prevent monospace from becoming overly large */
+tt, code, pre {
+  font-size: 95%;
+}
+
+/* Fix the height/width aspect for ascii art*/
+.sourcecode pre,
+.art-text pre {
+  line-height: 1.12;
+}
+
+
+/* Add styling for a link in the ToC that points to the top of the document */
+a.toplink {
+  float: right;
+  margin-right: 0.5em;
+}
+
+/* Fix the dl styling to match the RFC 7992 attributes */
+dl > dt,
+dl.dlParallel > dt {
+  float: left;
+  margin-right: 1em;
+}
+dl.dlNewline > dt {
+  float: none;
+}
+
+/* Provide styling for table cell text alignment */
+table td.text-left,
+table th.text-left {
+  text-align: left;
+}
+table td.text-center,
+table th.text-center {
+  text-align: center;
+}
+table td.text-right,
+table th.text-right {
+  text-align: right;
+}
+
+/* Make the alternative author contact information look less like just another
+   author, and group it closer with the primary author contact information */
+.alternative-contact {
+  margin: 0.5em 0 0.25em 0;
+}
+address .non-ascii {
+  margin: 0 0 0 2em;
+}
+
+/* With it being possible to set tables with alignment
+  left, center, and right, { width: 100%; } does not make sense */
+table {
+  width: auto;
+}
+
+/* Avoid reference text that sits in a block with very wide left margin,
+   because of a long floating dt label.*/
+.references dd {
+  overflow: visible;
+}
+
+/* Control caption placement */
+caption {
+  caption-side: bottom;
+}
+
+/* Limit the width of the author address vcard, so names in right-to-left
+   script don't end up on the other side of the page. */
+
+address.vcard {
+  max-width: 30em;
+  margin-right: auto;
+}
+
+/* For address alignment dependent on LTR or RTL scripts */
+address div.left {
+  text-align: left;
+}
+address div.right {
+  text-align: right;
+}
+
+/* Provide table alignment support.  We can't use the alignX classes above
+   since they do unwanted things with caption and other styling. */
+table.right {
+ margin-left: auto;
+ margin-right: 0;
+}
+table.center {
+ margin-left: auto;
+ margin-right: auto;
+}
+table.left {
+ margin-left: 0;
+ margin-right: auto;
+}
+
+/* Give the table caption label the same styling as the figcaption */
+caption a[href] {
+  color: #222;
+}
+
+@media print {
+  .toplink {
+    display: none;
+  }
+
+  /* avoid overwriting the top border line with the ToC header */
+  #toc {
+    padding-top: 1px;
+  }
+
+  /* Avoid page breaks inside dl and author address entries */
+  .vcard {
+    page-break-inside: avoid;
+  }
+
+}
+/* Tweak the bcp14 keyword presentation */
+.bcp14 {
+  font-variant: small-caps;
+  font-weight: bold;
+  font-size: 0.9em;
+}
+/* Tweak the invisible space above H* in order not to overlay links in text above */
+ h2 {
+  margin-top: -18px;  /* provide offset for in-page anchors */
+  padding-top: 31px;
+ }
+ h3 {
+  margin-top: -18px;  /* provide offset for in-page anchors */
+  padding-top: 24px;
+ }
+ h4 {
+  margin-top: -18px;  /* provide offset for in-page anchors */
+  padding-top: 24px;
+ }
+/* Float artwork pilcrow to the right */
+@media screen {
+  .artwork a.pilcrow {
+    display: block;
+    line-height: 0.7;
+    margin-top: 0.15em;
+  }
+}
+/* Make pilcrows on dd visible */
+@media screen {
+  dd:hover > a.pilcrow {
+    visibility: visible;
+  }
+}
+/* Make the placement of figcaption match that of a table's caption
+   by removing the figure's added bottom margin */
+.alignLeft.art-text,
+.alignCenter.art-text,
+.alignRight.art-text {
+   margin-bottom: 0;
+}
+.alignLeft,
+.alignCenter,
+.alignRight {
+  margin: 1em 0 0 0;
+}
+/* In print, the pilcrow won't show on hover, so prevent it from taking up space,
+   possibly even requiring a new line */
+@media print {
+  a.pilcrow {
+    display: none;
+  }
+}
+/* Styling for the external metadata */
+div#external-metadata {
+  background-color: #eee;
+  padding: 0.5em;
+  margin-bottom: 0.5em;
+  display: none;
+}
+div#internal-metadata {
+  padding: 0.5em;                       /* to match the external-metadata padding */
+}
+/* Styling for title RFC Number */
+h1#rfcnum {
+  clear: both;
+  margin: 0 0 -1em;
+  padding: 1em 0 0 0;
+}
+/* Make .olPercent look the same as <ol><li> */
+dl.olPercent > dd {
+  margin-bottom: 0.25em;
+  min-height: initial;
+}
+/* Give aside some styling to set it apart */
+aside {
+  border-left: 1px solid #ddd;
+  margin: 1em 0 1em 2em;
+  padding: 0.2em 2em;
+}
+aside > dl,
+aside > ol,
+aside > ul,
+aside > table,
+aside > p {
+  margin-bottom: 0.5em;
+}
+/* Additional page break settings */
+@media print {
+  figcaption, table caption {
+    page-break-before: avoid;
+  }
+  table {
+    page-break-inside: avoid;
+  }
+}
+/* Font size adjustments for print */
+@media print {
+  body  { font-size: 10pt;      line-height: normal; max-width: 96%; }
+  h1    { font-size: 1.72em;    padding-top: 1.5em; } /* 1*1.2*1.2*1.2 */
+  h2    { font-size: 1.44em;    padding-top: 1.5em; } /* 1*1.2*1.2 */
+  h3    { font-size: 1.2em;     padding-top: 1.5em; } /* 1*1.2 */
+  h4    { font-size: 1em;       padding-top: 1.5em; }
+  h5, h6 { font-size: 1em;      margin: initial; padding: 0.5em 0 0.3em; }
+}
+/* Sourcecode margin in print, when there's no pilcrow */
+@media print {
+  .artwork,
+  .artwork > pre,
+  .sourcecode {
+    margin-bottom: 1em;
+  }
+}
+/* Avoid narrow tables forcing too narrow table captions, which may render badly */
+table {
+  min-width: 20em;
+}
+/* ol type a */
+ol.type-a { list-style-type: lower-alpha; }
+ol.type-A { list-style-type: upper-alpha; }
+ol.type-i { list-style-type: lower-roman; }
+ol.type-I { list-style-type: upper-roman; }
+/* Apply the print table and row borders in general, on request from the RPC,
+and increase the contrast between border and odd row background slightly */
+table {
+  border: 1px solid #ddd;
+}
+td {
+  border-top: 1px solid #ddd;
+}
+tr {
+  break-inside: avoid;
+}
+tr:nth-child(2n+1) > td {
+  background-color: #f8f8f8;
+}
+/* Use style rules to govern display of the TOC. */
+@media screen and (max-width: 1023px) {
+  #toc nav { display: none; }
+  #toc.active nav { display: block; }
+}
+/* Add support for keepWithNext */
+.keepWithNext {
+  break-after: avoid-page;
+  break-after: avoid-page;
+}
+/* Add support for keepWithPrevious */
+.keepWithPrevious {
+  break-before: avoid-page;
+}
+/* Change the approach to avoiding breaks inside artwork etc. */
+figure, pre, table, .artwork, .sourcecode  {
+  break-before: auto;
+  break-after: auto;
+}
+/* Avoid breaks between <dt> and <dd> */
+dl {
+  break-before: auto;
+  break-inside: auto;
+}
+dt {
+  break-before: auto;
+  break-after: avoid-page;
+}
+dd {
+  break-before: avoid-page;
+  break-after: auto;
+  orphans: 3;
+  widows: 3
+}
+span.break, dd.break {
+  margin-bottom: 0;
+  min-height: 0;
+  break-before: auto;
+  break-inside: auto;
+  break-after: auto;
+}
+/* Undo break-before ToC */
+@media print {
+  #toc {
+    break-before: auto;
+  }
+}
+/* Text in compact lists should not get extra bottom margin space,
+   since that would makes the list not compact */
+ul.compact p, .ulCompact p,
+ol.compact p, .olCompact p {
+ margin: 0;
+}
+/* But the list as a whole needs the extra space at the end */
+section ul.compact,
+section .ulCompact,
+section ol.compact,
+section .olCompact {
+  margin-bottom: 1em;                    /* same as p not within ul.compact etc. */
+}
+/* The tt and code background above interferes with for instance table cell
+   backgrounds.  Changed to something a bit more selective. */
+tt, code {
+  background-color: transparent;
+}
+p tt, p code, li tt, li code, dt tt, dt code {
+  background-color: #f8f8f8;
+}
+/* Tweak the pre margin -- 0px doesn't come out well */
+pre {
+   margin-top: 0.5px;
+}
+/* Tweak the compact list text */
+ul.compact, .ulCompact,
+ol.compact, .olCompact,
+dl.compact, .dlCompact {
+  line-height: normal;
+}
+/* Don't add top margin for nested lists */
+li > ul, li > ol, li > dl,
+dd > ul, dd > ol, dd > dl,
+dl > dd > dl {
+  margin-top: initial;
+}
+/* Elements that should not be rendered on the same line as a <dt> */
+/* This should match the element list in writer.text.TextWriter.render_dl() */
+dd > div.artwork:first-child,
+dd > aside:first-child,
+dd > blockquote:first-child,
+dd > figure:first-child,
+dd > ol:first-child,
+dd > div.sourcecode:first-child,
+dd > table:first-child,
+dd > ul:first-child {
+  clear: left;
+}
+/* fix for weird browser behaviour when <dd/> is empty */
+dt+dd:empty::before{
+  content: "\00a0";
+}
+/* Make paragraph spacing inside <li> smaller than in body text, to fit better within the list */
+li > p {
+  margin-bottom: 0.5em
+}
+/* Don't let p margin spill out from inside list items */
+li > p:last-of-type:only-child {
+  margin-bottom: 0;
+}
+</style>
+<link href="rfc-local.css" rel="stylesheet" type="text/css">
+<script type="application/javascript">async function addMetadata(){try{const e=document.styleSheets[0].cssRules;for(let t=0;t<e.length;t++)if(/#identifiers/.exec(e[t].selectorText)){const a=e[t].cssText.replace("#identifiers","#external-updates");document.styleSheets[0].insertRule(a,document.styleSheets[0].cssRules.length)}}catch(e){console.log(e)}const e=document.getElementById("external-metadata");if(e)try{var t,a="",o=function(e){const t=document.getElementsByTagName("meta");for(let a=0;a<t.length;a++)if(t[a].getAttribute("name")===e)return t[a].getAttribute("content");return""}("rfc.number");if(o){t="https://www.rfc-editor.org/rfc/rfc"+o+".json";try{const e=await fetch(t);a=await e.json()}catch(e){t=document.URL.indexOf("html")>=0?document.URL.replace(/html$/,"json"):document.URL+".json";const o=await fetch(t);a=await o.json()}}if(!a)return;e.style.display="block";const s="",d="https://datatracker.ietf.org/doc",n="https://datatracker.ietf.org/ipr/search",c="https://www.rfc-editor.org/info",l=a.doc_id.toLowerCase(),i=a.doc_id.slice(0,3).toLowerCase(),f=a.doc_id.slice(3).replace(/^0+/,""),u={status:"Status",obsoletes:"Obsoletes",obsoleted_by:"Obsoleted By",updates:"Updates",updated_by:"Updated By",see_also:"See Also",errata_url:"Errata"};let h="<dl style='overflow:hidden' id='external-updates'>";["status","obsoletes","obsoleted_by","updates","updated_by","see_also","errata_url"].forEach(e=>{if("status"==e){a[e]=a[e].toLowerCase();var t=a[e].split(" "),o=t.length,w="",p=1;for(let e=0;e<o;e++)p<o?w=w+r(t[e])+" ":w+=r(t[e]),p++;a[e]=w}else if("obsoletes"==e||"obsoleted_by"==e||"updates"==e||"updated_by"==e){var g,m="",b=1;g=a[e].length;for(let t=0;t<g;t++)a[e][t]&&(a[e][t]=String(a[e][t]).toLowerCase(),m=b<g?m+"<a href='"+s+"/rfc/".concat(a[e][t])+"'>"+a[e][t].slice(3)+"</a>, ":m+"<a href='"+s+"/rfc/".concat(a[e][t])+"'>"+a[e][t].slice(3)+"</a>",b++);a[e]=m}else if("see_also"==e){var y,L="",C=1;y=a[e].length;for(let t=0;t<y;t++)if(a[e][t]){a[e][t]=String(a[e][t]);var _=a[e][t].slice(0,3),v=a[e][t].slice(3).replace(/^0+/,"");L=C<y?"RFC"!=_?L+"<a href='"+s+"/info/"+_.toLowerCase().concat(v.toLowerCase())+"'>"+_+" "+v+"</a>, ":L+"<a href='"+s+"/info/"+_.toLowerCase().concat(v.toLowerCase())+"'>"+v+"</a>, ":"RFC"!=_?L+"<a href='"+s+"/info/"+_.toLowerCase().concat(v.toLowerCase())+"'>"+_+" "+v+"</a>":L+"<a href='"+s+"/info/"+_.toLowerCase().concat(v.toLowerCase())+"'>"+v+"</a>",C++}a[e]=L}else if("errata_url"==e){var R="";R=a[e]?R+"<a href='"+a[e]+"'>Errata exist</a> | <a href='"+d+"/"+l+"'>Datatracker</a>| <a href='"+n+"/?"+i+"="+f+"&submit="+i+"'>IPR</a> | <a href='"+c+"/"+l+"'>Info page</a>":"<a href='"+d+"/"+l+"'>Datatracker</a> | <a href='"+n+"/?"+i+"="+f+"&submit="+i+"'>IPR</a> | <a href='"+c+"/"+l+"'>Info page</a>",a[e]=R}""!=a[e]?"Errata"==u[e]?h+=`<dt>More info:</dt><dd>${a[e]}</dd>`:h+=`<dt>${u[e]}:</dt><dd>${a[e]}</dd>`:"Errata"==u[e]&&(h+=`<dt>More info:</dt><dd>${a[e]}</dd>`)}),h+="</dl>",e.innerHTML=h}catch(e){console.log(e)}else console.log("Could not locate metadata <div> element");function r(e){return e.charAt(0).toUpperCase()+e.slice(1)}}window.removeEventListener("load",addMetadata),window.addEventListener("load",addMetadata);</script>
+</head>
+<body class="xml2rfc">
+<table class="ears">
+<thead><tr>
+<td class="left">Internet-Draft</td>
+<td class="center">SYNC</td>
+<td class="right">October 2026</td>
+</tr></thead>
+<tfoot><tr>
+<td class="left">Chauhan</td>
+<td class="center">Expires 27 April 2027</td>
+<td class="right">[Page]</td>
+</tr></tfoot>
+</table>
+<div id="external-metadata" class="document-information"></div>
+<div id="internal-metadata" class="document-information">
+<dl id="identifiers">
+<dt class="label-workgroup">Workgroup:</dt>
+<dd class="workgroup">Network Working Group</dd>
+<dt class="label-internet-draft">Internet-Draft:</dt>
+<dd class="internet-draft">draft-chauhan-http-sync-00</dd>
+<dt class="label-published">Published:</dt>
+<dd class="published">
+<time datetime="2026-10-24" class="published">24 October 2026</time>
+    </dd>
+<dt class="label-intended-status">Intended Status:</dt>
+<dd class="intended-status">Standards Track</dd>
+<dt class="label-expires">Expires:</dt>
+<dd class="expires"><time datetime="2027-04-27">27 April 2027</time></dd>
+<dt class="label-authors">Author:</dt>
+<dd class="authors">
+<div class="author">
+      <div class="author-name">M. Chauhan</div>
+</div>
+</dd>
+</dl>
+</div>
+<h1 id="title">SYNC: Consistent, Cacheable Synchronization of Many HTTP Resources</h1>
+<section id="section-abstract">
+      <h2 id="abstract"><a href="#abstract" class="selfRef">Abstract</a></h2>
+<p id="section-abstract-1">This document defines SYNC, a format for the HTTP QUERY method (RFC 10008), and a companion format for POST, with which a client keeps copies of many resources synchronized with a server. In one request the client states the version it holds of each resource; the server answers each independently with a patch from that version, an indication that nothing changed, or the full representation, and can keep sending the net changes as they happen. Resources may have any media type, and versions may be sets of identifiers, so causal histories are supported. A client can ask for every result to come from one consistent state of the server, so that related resources are never combined in a way that never existed; can receive the members of collections it does not know by name, and every intermediate version when it needs them; and can change several resources atomically, with the server merging concurrent changes, either only where they touch different parts or always. Results are designed for ordinary shared caches: the server can redirect clients in the same state to one resource holding their results, name in each response the URI of the client's next catch-up, and return large updates as links to immutable resources, so that a population of clients is served by caches rather than by the origin. This document does not define a new HTTP method.<a href="#section-abstract-1" class="pilcrow">¶</a></p>
+</section>
+<div id="status-of-memo">
+<section id="section-boilerplate.1">
+        <h2 id="name-status-of-this-memo">
+<a href="#name-status-of-this-memo" class="section-name selfRef">Status of This Memo</a>
+        </h2>
+<p id="section-boilerplate.1-1">
+        This Internet-Draft is submitted in full conformance with the
+        provisions of BCP 78 and BCP 79.<a href="#section-boilerplate.1-1" class="pilcrow">¶</a></p>
+<p id="section-boilerplate.1-2">
+        Internet-Drafts are working documents of the Internet Engineering Task
+        Force (IETF). Note that other groups may also distribute working
+        documents as Internet-Drafts. The list of current Internet-Drafts is
+        at <span><a href="https://datatracker.ietf.org/drafts/current/">https://datatracker.ietf.org/drafts/current/</a></span>.<a href="#section-boilerplate.1-2" class="pilcrow">¶</a></p>
+<p id="section-boilerplate.1-3">
+        Internet-Drafts are draft documents valid for a maximum of six months
+        and may be updated, replaced, or obsoleted by other documents at any
+        time. It is inappropriate to use Internet-Drafts as reference
+        material or to cite them other than as "work in progress."<a href="#section-boilerplate.1-3" class="pilcrow">¶</a></p>
+<p id="section-boilerplate.1-4">
+        This Internet-Draft will expire on 27 April 2027.<a href="#section-boilerplate.1-4" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="copyright">
+<section id="section-boilerplate.2">
+        <h2 id="name-copyright-notice">
+<a href="#name-copyright-notice" class="section-name selfRef">Copyright Notice</a>
+        </h2>
+<p id="section-boilerplate.2-1">
+            Copyright (c) 2026 IETF Trust and the persons identified as the
+            document authors. All rights reserved.<a href="#section-boilerplate.2-1" class="pilcrow">¶</a></p>
+<p id="section-boilerplate.2-2">
+            This document is subject to BCP 78 and the IETF Trust's Legal
+            Provisions Relating to IETF Documents
+            (<span><a href="https://trustee.ietf.org/license-info">https://trustee.ietf.org/license-info</a></span>) in effect on the date of
+            publication of this document. Please review these documents
+            carefully, as they describe your rights and restrictions with
+            respect to this document. Code Components extracted from this
+            document must include Revised BSD License text as described in
+            Section 4.e of the Trust Legal Provisions and are provided without
+            warranty as described in the Revised BSD License.<a href="#section-boilerplate.2-2" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="toc">
+<section id="section-toc.1">
+        <a href="#" onclick="scroll(0,0)" class="toplink">▲</a><h2 id="name-table-of-contents">
+<a href="#name-table-of-contents" class="section-name selfRef">Table of Contents</a>
+        </h2>
+<nav class="toc"><ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.1">
+            <p id="section-toc.1-1.1.1"><a href="#section-1" class="auto internal xref">1</a>.  <a href="#name-introduction" class="internal xref">Introduction</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.1.2.1">
+                <p id="section-toc.1-1.1.2.1.1" class="keepWithNext"><a href="#section-1.1" class="auto internal xref">1.1</a>.  <a href="#name-the-catch-up-problem" class="internal xref">The Catch-Up Problem</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.1.2.2">
+                <p id="section-toc.1-1.1.2.2.1" class="keepWithNext"><a href="#section-1.2" class="auto internal xref">1.2</a>.  <a href="#name-approach" class="internal xref">Approach</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.1.2.3">
+                <p id="section-toc.1-1.1.2.3.1" class="keepWithNext"><a href="#section-1.3" class="auto internal xref">1.3</a>.  <a href="#name-relationship-to-other-work" class="internal xref">Relationship to Other Work</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.1.2.4">
+                <p id="section-toc.1-1.1.2.4.1"><a href="#section-1.4" class="auto internal xref">1.4</a>.  <a href="#name-goals-and-non-goals" class="internal xref">Goals and Non-Goals</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.1.2.5">
+                <p id="section-toc.1-1.1.2.5.1"><a href="#section-1.5" class="auto internal xref">1.5</a>.  <a href="#name-notational-conventions" class="internal xref">Notational Conventions</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.2">
+            <p id="section-toc.1-1.2.1"><a href="#section-2" class="auto internal xref">2</a>.  <a href="#name-terminology" class="internal xref">Terminology</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.3">
+            <p id="section-toc.1-1.3.1"><a href="#section-3" class="auto internal xref">3</a>.  <a href="#name-versions" class="internal xref">Versions</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4">
+            <p id="section-toc.1-1.4.1"><a href="#section-4" class="auto internal xref">4</a>.  <a href="#name-the-sync-query-format" class="internal xref">The SYNC Query Format</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.1">
+                <p id="section-toc.1-1.4.2.1.1"><a href="#section-4.1" class="auto internal xref">4.1</a>.  <a href="#name-target-resource-and-scope" class="internal xref">Target Resource and Scope</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.2">
+                <p id="section-toc.1-1.4.2.2.1"><a href="#section-4.2" class="auto internal xref">4.2</a>.  <a href="#name-request" class="internal xref">Request</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.3">
+                <p id="section-toc.1-1.4.2.3.1"><a href="#section-4.3" class="auto internal xref">4.3</a>.  <a href="#name-request-errors" class="internal xref">Request Errors</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.4">
+                <p id="section-toc.1-1.4.2.4.1"><a href="#section-4.4" class="auto internal xref">4.4</a>.  <a href="#name-per-resource-results" class="internal xref">Per-Resource Results</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.5">
+                <p id="section-toc.1-1.4.2.5.1"><a href="#section-4.5" class="auto internal xref">4.5</a>.  <a href="#name-updates-and-media-types" class="internal xref">Updates and Media Types</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.6">
+                <p id="section-toc.1-1.4.2.6.1"><a href="#section-4.6" class="auto internal xref">4.6</a>.  <a href="#name-client-processing" class="internal xref">Client Processing</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.7">
+                <p id="section-toc.1-1.4.2.7.1"><a href="#section-4.7" class="auto internal xref">4.7</a>.  <a href="#name-consistent-snapshots" class="internal xref">Consistent Snapshots</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.8">
+                <p id="section-toc.1-1.4.2.8.1"><a href="#section-4.8" class="auto internal xref">4.8</a>.  <a href="#name-links-to-immutable-updates" class="internal xref">Links to Immutable Updates</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.9">
+                <p id="section-toc.1-1.4.2.9.1"><a href="#section-4.9" class="auto internal xref">4.9</a>.  <a href="#name-shared-results" class="internal xref">Shared Results</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.10">
+                <p id="section-toc.1-1.4.2.10.1"><a href="#section-4.10" class="auto internal xref">4.10</a>. <a href="#name-partial-results" class="internal xref">Partial Results</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.11">
+                <p id="section-toc.1-1.4.2.11.1"><a href="#section-4.11" class="auto internal xref">4.11</a>. <a href="#name-next-uris" class="internal xref">Next URIs</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.12">
+                <p id="section-toc.1-1.4.2.12.1"><a href="#section-4.12" class="auto internal xref">4.12</a>. <a href="#name-watching" class="internal xref">Watching</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.13">
+                <p id="section-toc.1-1.4.2.13.1"><a href="#section-4.13" class="auto internal xref">4.13</a>. <a href="#name-collections" class="internal xref">Collections</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.4.2.14">
+                <p id="section-toc.1-1.4.2.14.1"><a href="#section-4.14" class="auto internal xref">4.14</a>. <a href="#name-history" class="internal xref">History</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.5">
+            <p id="section-toc.1-1.5.1"><a href="#section-5" class="auto internal xref">5</a>.  <a href="#name-result-formats" class="internal xref">Result Formats</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.5.2.1">
+                <p id="section-toc.1-1.5.2.1.1"><a href="#section-5.1" class="auto internal xref">5.1</a>.  <a href="#name-json-application-sync-resul" class="internal xref">JSON (<code>application/sync-result+json</code>)</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.5.2.2">
+                <p id="section-toc.1-1.5.2.2.1"><a href="#section-5.2" class="auto internal xref">5.2</a>.  <a href="#name-multipart-multipart-mixed" class="internal xref">Multipart (<code>multipart/mixed</code>)</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.6">
+            <p id="section-toc.1-1.6.1"><a href="#section-6" class="auto internal xref">6</a>.  <a href="#name-the-splice-patch-format-app" class="internal xref">The Splice Patch Format (<code>application/sync-splice+json</code>)</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7">
+            <p id="section-toc.1-1.7.1"><a href="#section-7" class="auto internal xref">7</a>.  <a href="#name-atomic-changes" class="internal xref">Atomic Changes</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.1">
+                <p id="section-toc.1-1.7.2.1.1"><a href="#section-7.1" class="auto internal xref">7.1</a>.  <a href="#name-request-2" class="internal xref">Request</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.2">
+                <p id="section-toc.1-1.7.2.2.1"><a href="#section-7.2" class="auto internal xref">7.2</a>.  <a href="#name-processing" class="internal xref">Processing</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.3">
+                <p id="section-toc.1-1.7.2.3.1"><a href="#section-7.3" class="auto internal xref">7.3</a>.  <a href="#name-merging-concurrent-changes" class="internal xref">Merging Concurrent Changes</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.7.2.4">
+                <p id="section-toc.1-1.7.2.4.1"><a href="#section-7.4" class="auto internal xref">7.4</a>.  <a href="#name-repeating-a-request" class="internal xref">Repeating a Request</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.8">
+            <p id="section-toc.1-1.8.1"><a href="#section-8" class="auto internal xref">8</a>.  <a href="#name-interaction-with-http-and-m" class="internal xref">Interaction with HTTP, and Measurements</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.8.2.1">
+                <p id="section-toc.1-1.8.2.1.1"><a href="#section-8.1" class="auto internal xref">8.1</a>.  <a href="#name-safety-idempotency-caching-" class="internal xref">Safety, Idempotency, Caching, Conditional and Range Requests</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.8.2.2">
+                <p id="section-toc.1-1.8.2.2.1"><a href="#section-8.2" class="auto internal xref">8.2</a>.  <a href="#name-measured-torn-reads" class="internal xref">Measured: Torn Reads</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.8.2.3">
+                <p id="section-toc.1-1.8.2.3.1"><a href="#section-8.3" class="auto internal xref">8.3</a>.  <a href="#name-measured-reconnect-storms" class="internal xref">Measured: Reconnect Storms</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.8.2.4">
+                <p id="section-toc.1-1.8.2.4.1"><a href="#section-8.4" class="auto internal xref">8.4</a>.  <a href="#name-measured-live-updates" class="internal xref">Measured: Live Updates</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.8.2.5">
+                <p id="section-toc.1-1.8.2.5.1"><a href="#section-8.5" class="auto internal xref">8.5</a>.  <a href="#name-measured-concurrent-writes" class="internal xref">Measured: Concurrent Writes</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.8.2.6">
+                <p id="section-toc.1-1.8.2.6.1"><a href="#section-8.6" class="auto internal xref">8.6</a>.  <a href="#name-measured-collaborative-edit" class="internal xref">Measured: Collaborative Editing</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.8.2.7">
+                <p id="section-toc.1-1.8.2.7.1"><a href="#section-8.7" class="auto internal xref">8.7</a>.  <a href="#name-measured-collections" class="internal xref">Measured: Collections</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.9">
+            <p id="section-toc.1-1.9.1"><a href="#section-9" class="auto internal xref">9</a>.  <a href="#name-security-considerations" class="internal xref">Security Considerations</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.9.2.1">
+                <p id="section-toc.1-1.9.2.1.1"><a href="#section-9.1" class="auto internal xref">9.1</a>.  <a href="#name-transport" class="internal xref">Transport</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.9.2.2">
+                <p id="section-toc.1-1.9.2.2.1"><a href="#section-9.2" class="auto internal xref">9.2</a>.  <a href="#name-authorization-and-caching" class="internal xref">Authorization and Caching</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.9.2.3">
+                <p id="section-toc.1-1.9.2.3.1"><a href="#section-9.3" class="auto internal xref">9.3</a>.  <a href="#name-probing-versions" class="internal xref">Probing Versions</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.9.2.4">
+                <p id="section-toc.1-1.9.2.4.1"><a href="#section-9.4" class="auto internal xref">9.4</a>.  <a href="#name-resource-consumption" class="internal xref">Resource Consumption</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.9.2.5">
+                <p id="section-toc.1-1.9.2.5.1"><a href="#section-9.5" class="auto internal xref">9.5</a>.  <a href="#name-replay-and-integrity" class="internal xref">Replay and Integrity</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.9.2.6">
+                <p id="section-toc.1-1.9.2.6.1"><a href="#section-9.6" class="auto internal xref">9.6</a>.  <a href="#name-malformed-patches" class="internal xref">Malformed Patches</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.9.2.7">
+                <p id="section-toc.1-1.9.2.7.1"><a href="#section-9.7" class="auto internal xref">9.7</a>.  <a href="#name-links-shared-results-and-ne" class="internal xref">Links, Shared Results, and Next URIs</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.9.2.8">
+                <p id="section-toc.1-1.9.2.8.1"><a href="#section-9.8" class="auto internal xref">9.8</a>.  <a href="#name-compression" class="internal xref">Compression</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.9.2.9">
+                <p id="section-toc.1-1.9.2.9.1"><a href="#section-9.9" class="auto internal xref">9.9</a>.  <a href="#name-atomic-changes-2" class="internal xref">Atomic Changes</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.10">
+            <p id="section-toc.1-1.10.1"><a href="#section-10" class="auto internal xref">10</a>. <a href="#name-fallback-to-post" class="internal xref">Fallback to POST</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.11">
+            <p id="section-toc.1-1.11.1"><a href="#section-11" class="auto internal xref">11</a>. <a href="#name-iana-considerations" class="internal xref">IANA Considerations</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.11.2.1">
+                <p id="section-toc.1-1.11.2.1.1"><a href="#section-11.1" class="auto internal xref">11.1</a>.  <a href="#name-media-types" class="internal xref">Media Types</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.11.2.2">
+                <p id="section-toc.1-1.11.2.2.1"><a href="#section-11.2" class="auto internal xref">11.2</a>.  <a href="#name-http-field-names" class="internal xref">HTTP Field Names</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.12">
+            <p id="section-toc.1-1.12.1"><a href="#section-12" class="auto internal xref">12</a>. <a href="#name-open-questions" class="internal xref">Open Questions</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.13">
+            <p id="section-toc.1-1.13.1"><a href="#section-13" class="auto internal xref">13</a>. <a href="#name-references" class="internal xref">References</a></p>
+<ul class="compact toc ulBare ulEmpty">
+<li class="compact toc ulBare ulEmpty" id="section-toc.1-1.13.2.1">
+                <p id="section-toc.1-1.13.2.1.1"><a href="#section-13.1" class="auto internal xref">13.1</a>.  <a href="#name-normative-references" class="internal xref">Normative References</a></p>
+</li>
+              <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.13.2.2">
+                <p id="section-toc.1-1.13.2.2.1"><a href="#section-13.2" class="auto internal xref">13.2</a>.  <a href="#name-informative-references" class="internal xref">Informative References</a></p>
+</li>
+            </ul>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.14">
+            <p id="section-toc.1-1.14.1"><a href="#appendix-A" class="auto internal xref">Appendix A</a>.  <a href="#name-why-not-a-new-method" class="internal xref">Why Not a New Method</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.15">
+            <p id="section-toc.1-1.15.1"><a href="#appendix-B" class="auto internal xref">Appendix B</a>.  <a href="#name-changes-from-the-2026-10-05" class="internal xref">Changes from the 2026-10-05 Proposal</a></p>
+</li>
+          <li class="compact toc ulBare ulEmpty" id="section-toc.1-1.16">
+            <p id="section-toc.1-1.16.1"><a href="#appendix-C" class="auto internal xref"></a><a href="#name-authors-address" class="internal xref">Author's Address</a></p>
+</li>
+        </ul>
+</nav>
+</section>
+</div>
+<div id="sec-1">
+<section id="section-1">
+      <h2 id="name-introduction">
+<a href="#section-1" class="section-number selfRef">1. </a><a href="#name-introduction" class="section-name selfRef">Introduction</a>
+      </h2>
+<div id="sec-1-1">
+<section id="section-1.1">
+        <h3 id="name-the-catch-up-problem">
+<a href="#section-1.1" class="section-number selfRef">1.1. </a><a href="#name-the-catch-up-problem" class="section-name selfRef">The Catch-Up Problem</a>
+        </h3>
+<p id="section-1.1-1">Applications often hold local copies of several resources: a mobile application resuming after being offline, a dashboard, an editor holding several documents, a configuration agent. To bring them current a client today re-fetches each resource, or issues one conditional request per resource (<span>[<a href="#RFC9110" class="cite xref">RFC9110</a>]</span>, Section 13), which returns either the complete representation or <code>304 (Not Modified)</code>. Finer-grained catch-up is done with application-specific mechanisms.<a href="#section-1.1-1" class="pilcrow">¶</a></p>
+<p id="section-1.1-2">Keeping several resources synchronized with separate requests has four costs that grow with the number of resources:<a href="#section-1.1-2" class="pilcrow">¶</a></p>
+<ol start="1" type="1" class="normal type-1" id="section-1.1-3">
+<li id="section-1.1-3.1">
+            <strong>Overhead.</strong> Each request carries its own headers and, often, its own connection.<a href="#section-1.1-3.1" class="pilcrow">¶</a>
+</li>
+          <li id="section-1.1-3.2">
+            <strong>Inconsistency.</strong> Separate requests observe the server at different moments. When resources are related (a post and its author, an order and its lines, a configuration and its schema), the client can assemble a combination that never existed on the server. <a href="#sec-8-2" class="auto internal xref">Section 8.2</a> measures this.<a href="#section-1.1-3.2" class="pilcrow">¶</a>
+</li>
+          <li id="section-1.1-3.3">
+            <strong>Load concentration.</strong> After an outage or a deployment, many clients reconnect at once from the same state. Unless their requests can be served by shared caches, the origin computes and sends the same catch-up to every client. <a href="#sec-8-3" class="auto internal xref">Section 8.3</a> measures this; <a href="#sec-8-4" class="auto internal xref">Section 8.4</a> measures the same effect for clients that keep receiving changes.<a href="#section-1.1-3.3" class="pilcrow">¶</a>
+</li>
+          <li id="section-1.1-3.4">
+            <strong>Partial writes.</strong> Changing several related resources takes several requests. If one fails, the others have already been applied, and other clients can observe the state in between. <a href="#sec-8-5" class="auto internal xref">Section 8.5</a> measures this.<a href="#section-1.1-3.4" class="pilcrow">¶</a>
+</li>
+        </ol>
+</section>
+</div>
+<div id="sec-1-2">
+<section id="section-1.2">
+        <h3 id="name-approach">
+<a href="#section-1.2" class="section-number selfRef">1.2. </a><a href="#name-approach" class="section-name selfRef">Approach</a>
+        </h3>
+<p id="section-1.2-1">SYNC is a query format, identified by the media type <code>application/sync-baseline+json</code>, sent with QUERY <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span> to a <em>sync resource</em>. QUERY already provides a safe, idempotent request whose content describes the query, with defined caching (Section 2.7 of <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span>), conditional requests (Section 2.6 of <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span>), and a way to give results a URI (Sections 2.3 and 2.4 of <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span>). On top of it this document defines:<a href="#section-1.2-1" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-1.2-2.1">
+            <strong>per-resource results</strong>, so that a failure for one resource never affects the others (<a href="#sec-4-4" class="auto internal xref">Section 4.4</a>);<a href="#section-1.2-2.1" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-1.2-2.2">
+            <strong>representations of any media type</strong>, with JSON Patch, JSON Merge Patch, a text and binary <em>splice</em> patch, or the full representation (<a href="#sec-4-5" class="auto internal xref">Section 4.5</a>);<a href="#section-1.2-2.2" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-1.2-2.3">
+            <strong>versions that are sets of identifiers</strong>, compatible with causal histories (<a href="#sec-3" class="auto internal xref">Section 3</a>);<a href="#section-1.2-2.3" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-1.2-2.4">
+            <strong>consistent snapshots</strong>: all results from one state of the server (<a href="#sec-4-7" class="auto internal xref">Section 4.7</a>);<a href="#section-1.2-2.4" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-1.2-2.5">
+            <strong>links to immutable updates</strong> that shared caches can store (<a href="#sec-4-8" class="auto internal xref">Section 4.8</a>);<a href="#section-1.2-2.5" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-1.2-2.6">
+            <strong>shared results</strong>: a redirect to a resource holding the results, the same for every client in the same state, which shared caches can store (<a href="#sec-4-9" class="auto internal xref">Section 4.9</a>);<a href="#section-1.2-2.6" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-1.2-2.7">
+            <strong>next URIs</strong>: in every response, the URI of the client's next catch-up, which clients in the same state share and shared caches can answer (<a href="#sec-4-11" class="auto internal xref">Section 4.11</a>);<a href="#section-1.2-2.7" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-1.2-2.8">
+            <strong>watching</strong>: a stream of the net changes to many resources, with changes made together delivered together (<a href="#sec-4-12" class="auto internal xref">Section 4.12</a>);<a href="#section-1.2-2.8" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-1.2-2.9">
+            <strong>collections</strong>: members that a client does not know by name, sent with the collection, from the same state (<a href="#sec-4-13" class="auto internal xref">Section 4.13</a>);<a href="#section-1.2-2.9" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-1.2-2.10">
+            <strong>history</strong>: every version between a baseline and the current one, when the client needs each (<a href="#sec-4-14" class="auto internal xref">Section 4.14</a>);<a href="#section-1.2-2.10" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-1.2-2.11">a <strong>JSON</strong> and a <strong>multipart</strong> result format (<a href="#sec-5" class="auto internal xref">Section 5</a>);<a href="#section-1.2-2.11" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-1.2-2.12">
+            <strong>atomic changes</strong> to several resources, with a precondition per resource, and merging of concurrent changes: of changes to different parts, or of every change (<a href="#sec-7" class="auto internal xref">Section 7</a>).<a href="#section-1.2-2.12" class="pilcrow">¶</a>
+</li>
+        </ul>
+<p id="section-1.2-3">An earlier version of this proposal defined a new method; that design is not pursued (<a href="#app-a" class="auto internal xref">Appendix A</a>).<a href="#section-1.2-3" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-1-3">
+<section id="section-1.3">
+        <h3 id="name-relationship-to-other-work">
+<a href="#section-1.3" class="section-number selfRef">1.3. </a><a href="#name-relationship-to-other-work" class="section-name selfRef">Relationship to Other Work</a>
+        </h3>
+<p id="section-1.3-1"><strong>Braid-HTTP</strong> <span>[<a href="#BRAID" class="cite xref">BRAID</a>]</span> <span>[<a href="#BRAID-VERSIONS" class="cite xref">BRAID-VERSIONS</a>]</span>. A <code>GET</code> carrying a <code>Parents</code> header asks for the updates since a stated version; Braid defines versions as sets of identifiers forming a history that is a directed acyclic graph, patches, subscriptions, and merge types for multiple concurrent writers. It covers far more than this document. Requests are per resource; Braid's multiplexing extension <span>[<a href="#BRAID-MUX" class="cite xref">BRAID-MUX</a>]</span> carries many subscriptions over one connection, while each resource is still requested individually. SYNC adopts Braid's model of versions and its <code>Version</code> and <code>Parents</code> fields within multipart results, and is intended to serve Braid resources: a client can catch up many resources with one SYNC request and then subscribe to them. SYNC's watching (<a href="#sec-4-12" class="auto internal xref">Section 4.12</a>) carries changes to many resources in one stream and delivers changes made together as one event; Braid's subscriptions are per resource. SYNC's atomic changes (<a href="#sec-7" class="auto internal xref">Section 7</a>) apply to several resources together; Braid's <code>PUT</code> applies to one, and Braid's merge types resolve concurrent edits to the same part of a resource within its history, while <a href="#sec-7-3" class="auto internal xref">Section 7.3</a> merges at the server, from a change's base and the current version, without per-element history.<a href="#section-1.3-1" class="pilcrow">¶</a></p>
+<p id="section-1.3-2"><strong>Mercure</strong> <span>[<a href="#MERCURE" class="cite xref">MERCURE</a>]</span>. A publish/subscribe hub delivering updates over Server-Sent Events, with resumption from a hub-wide event identifier. Resumption replays every event published since that identifier rather than returning the net change per resource, and requires a connection to the hub. A publisher can keep a transaction whole by publishing it as one event to the topics of every resource it changes; every subscriber to any of those topics then receives all of it, including changes to resources it does not watch. <a href="#sec-8-4" class="auto internal xref">Section 8.4</a> measures both ways.<a href="#section-1.3-2" class="pilcrow">¶</a></p>
+<p id="section-1.3-3"><strong>Events Query</strong> <span>[<a href="#EVENTS-QUERY" class="cite xref">EVENTS-QUERY</a>]</span>. Uses QUERY to obtain a representation and a stream of notifications from a single resource, using a multipart response. It lists multi-resource delivery as a limitation and leaves versioning and resumption out of scope. SYNC uses the same method for the pull-based, multi-resource case.<a href="#section-1.3-3" class="pilcrow">¶</a></p>
+<p id="section-1.3-4"><strong>JMAP</strong> <span>[<a href="#RFC8620" class="cite xref">RFC8620</a>]</span> provides <code>/changes</code> methods returning changes since a client-supplied state within its own object model. <strong>WebDAV collection synchronization</strong> <span>[<a href="#RFC6578" class="cite xref">RFC6578</a>]</span> provides a synchronization token for the members of one collection. <strong>Delta encoding</strong> <span>[<a href="#RFC3229" class="cite xref">RFC3229</a>]</span> lets the server, rather than the client, choose the baseline. SYNC is a generic format for arbitrary resources identified by URI.<a href="#section-1.3-4" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-1-4">
+<section id="section-1.4">
+        <h3 id="name-goals-and-non-goals">
+<a href="#section-1.4" class="section-number selfRef">1.4. </a><a href="#name-goals-and-non-goals" class="section-name selfRef">Goals and Non-Goals</a>
+        </h3>
+<p id="section-1.4-1">Goals: catch up any number of resources, of any media type, in one request; isolate failures per resource; allow results from one consistent state; deliver later changes as they happen, keeping changes made together together; change several resources atomically; allow the bulk of the data to be served by ordinary shared caches; reuse HTTP semantics rather than define new ones.<a href="#section-1.4-1" class="pilcrow">¶</a></p>
+<p id="section-1.4-2">Non-goals: merging without a server, as peers that exchange edits directly do with merge types such as Braid's; a version model beyond the requirements of <a href="#sec-3" class="auto internal xref">Section 3</a>.<a href="#section-1.4-2" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-1-5">
+<section id="section-1.5">
+        <h3 id="name-notational-conventions">
+<a href="#section-1.5" class="section-number selfRef">1.5. </a><a href="#name-notational-conventions" class="section-name selfRef">Notational Conventions</a>
+        </h3>
+<p id="section-1.5-1">The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in BCP 14 <span>[<a href="#RFC2119" class="cite xref">RFC2119</a>]</span> <span>[<a href="#RFC8174" class="cite xref">RFC8174</a>]</span> when, and only when, they appear in all capitals, as shown here.<a href="#section-1.5-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+</section>
+</div>
+<div id="sec-2">
+<section id="section-2">
+      <h2 id="name-terminology">
+<a href="#section-2" class="section-number selfRef">2. </a><a href="#name-terminology" class="section-name selfRef">Terminology</a>
+      </h2>
+<p id="section-2-1"><strong>Sync resource:</strong> The target resource of a SYNC request. It defines the scope of the resources that can be named in the request.<a href="#section-2-1" class="pilcrow">¶</a></p>
+<p id="section-2-2"><strong>Resource name:</strong> An absolute-path reference (Section 4.2 of <span>[<a href="#RFC3986" class="cite xref">RFC3986</a>]</span>), optionally with a query component and without a fragment, identifying a resource on the same origin as the sync resource; for example <code>/users</code> or <code>/posts?author=17</code>.<a href="#section-2-2" class="pilcrow">¶</a></p>
+<p id="section-2-3"><strong>Version identifier:</strong> A string, assigned by the server, consisting of printable ASCII characters (%x20-7E) so that it can also be carried in a Structured Field String <span>[<a href="#RFC9651" class="cite xref">RFC9651</a>]</span>.<a href="#section-2-3" class="pilcrow">¶</a></p>
+<p id="section-2-4"><strong>Version:</strong> A non-empty set of distinct version identifiers. A version after a single change is a set of one identifier; a version after merging concurrent changes may have several. In JSON a version is written as a string (one identifier) or an array of strings (whose order carries no meaning). Two versions are equal when they are equal as sets.<a href="#section-2-4" class="pilcrow">¶</a></p>
+<p id="section-2-5"><strong>Baseline:</strong> The version of a resource that the client holds, or <code>null</code> if it holds no state for that resource.<a href="#section-2-5" class="pilcrow">¶</a></p>
+<p id="section-2-6"><strong>Update:</strong> The information that brings a resource from a baseline to its current state: a patch, or the full representation.<a href="#section-2-6" class="pilcrow">¶</a></p>
+<p id="section-2-7"><strong>Result:</strong> The per-resource entry of a response.<a href="#section-2-7" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-3">
+<section id="section-3">
+      <h2 id="name-versions">
+<a href="#section-3" class="section-number selfRef">3. </a><a href="#name-versions" class="section-name selfRef">Versions</a>
+      </h2>
+<p id="section-3-1">A server assigns versions to the states of each resource. A version MUST identify exactly one state of its resource: the representation (including its media type) associated with a version never changes. Servers MAY retain any subset of a resource's past versions and MAY stop retaining any version at any time.<a href="#section-3-1" class="pilcrow">¶</a></p>
+<p id="section-3-2">Because a version identifies one state, the update between two given versions of a resource, in a given format, is fixed. Servers rely on this to give updates stable links (<a href="#sec-4-8" class="auto internal xref">Section 4.8</a>) and MAY reuse an update computed for one request in another.<a href="#section-3-2" class="pilcrow">¶</a></p>
+<p id="section-3-3">Clients treat versions as opaque, except for testing them for equality. Versions are compatible with the Version and Parents model of <span>[<a href="#BRAID-VERSIONS" class="cite xref">BRAID-VERSIONS</a>]</span>; a server holding Braid resources can use their versions directly.<a href="#section-3-3" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-4">
+<section id="section-4">
+      <h2 id="name-the-sync-query-format">
+<a href="#section-4" class="section-number selfRef">4. </a><a href="#name-the-sync-query-format" class="section-name selfRef">The SYNC Query Format</a>
+      </h2>
+<div id="sec-4-1">
+<section id="section-4.1">
+        <h3 id="name-target-resource-and-scope">
+<a href="#section-4.1" class="section-number selfRef">4.1. </a><a href="#name-target-resource-and-scope" class="section-name selfRef">Target Resource and Scope</a>
+        </h3>
+<p id="section-4.1-1">A SYNC request is a QUERY request to a sync resource. Per Section 2 of <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span>, the sync resource determines the scope of the operation. Each resource name is interpreted relative to the origin of the target URI; a server MUST NOT interpret a resource name as identifying a resource on another origin, and the request format does not allow absolute URIs or network-path references. A name outside the scope of the sync resource is reported as <code>404</code> for that resource (<a href="#sec-4-4" class="auto internal xref">Section 4.4</a>).<a href="#section-4.1-1" class="pilcrow">¶</a></p>
+<p id="section-4.1-2">A server MUST apply to each named resource the same access control it applies to a <code>GET</code> of that resource by the same requester. A resource the requester may not read MUST be reported in the same way as a resource that does not exist.<a href="#section-4.1-2" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-4-2">
+<section id="section-4.2">
+        <h3 id="name-request">
+<a href="#section-4.2" class="section-number selfRef">4.2. </a><a href="#name-request" class="section-name selfRef">Request</a>
+        </h3>
+<p id="section-4.2-1">The request content is a JSON object <span>[<a href="#RFC8259" class="cite xref">RFC8259</a>]</span> with media type <code>application/sync-baseline+json</code>:<a href="#section-4.2-1" class="pilcrow">¶</a></p>
+<div class="lang-http sourcecode" id="section-4.2-2">
+<pre>
+QUERY /sync HTTP/1.1
+Host: api.example.com
+Content-Type: application/sync-baseline+json
+Accept: application/sync-result+json
+
+{
+  "baselines": {
+    "/users": "a4f2",
+    "/doc.md": ["alice-17", "bob-9"],
+    "/config": null
+  },
+  "accept": ["application/merge-patch+json",
+             "application/sync-splice+json"],
+  "consistent": true,
+  "links": true,
+  "redirect": true
+}
+</pre><a href="#section-4.2-2" class="pilcrow">¶</a>
+</div>
+<ul class="normal">
+<li class="normal" id="section-4.2-3.1">
+            <code>baselines</code> (REQUIRED): an object whose member names are resource names and whose values are versions or <code>null</code>. The member names are the set of resources requested.<a href="#section-4.2-3.1" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.2-3.2">
+            <code>accept</code> (OPTIONAL): an array of the patch media types the client can apply, in decreasing preference (<a href="#sec-4-5" class="auto internal xref">Section 4.5</a>). The default is <code>["application/merge-patch+json", "application/json-patch+json", "application/sync-splice+json"]</code>, the formats this document names; a client that can apply them all need not send the member. Unrecognized values MUST be ignored.<a href="#section-4.2-3.2" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.2-3.3">
+            <code>recover</code> (OPTIONAL, boolean, default <code>true</code>): the behavior for baselines the server does not retain (<a href="#sec-4-4" class="auto internal xref">Section 4.4</a>).<a href="#section-4.2-3.3" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.2-3.4">
+            <code>consistent</code> (OPTIONAL, boolean, default <code>false</code>): requests a consistent snapshot (<a href="#sec-4-7" class="auto internal xref">Section 4.7</a>).<a href="#section-4.2-3.4" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.2-3.5">
+            <code>links</code> (OPTIONAL, boolean, default <code>false</code>): allows the server to return links instead of inline content (<a href="#sec-4-8" class="auto internal xref">Section 4.8</a>).<a href="#section-4.2-3.5" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.2-3.6">
+            <code>redirect</code> (OPTIONAL, boolean, default <code>false</code>): allows the server to respond with a redirect to a shared result (<a href="#sec-4-9" class="auto internal xref">Section 4.9</a>).<a href="#section-4.2-3.6" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.2-3.7">
+            <code>next</code> (OPTIONAL, boolean, default <code>false</code>): asks for the URI of the next catch-up (<a href="#sec-4-11" class="auto internal xref">Section 4.11</a>).<a href="#section-4.2-3.7" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.2-3.8">
+            <code>watch</code> (OPTIONAL, boolean, default <code>false</code>): asks the server to keep sending changes (<a href="#sec-4-12" class="auto internal xref">Section 4.12</a>).<a href="#section-4.2-3.8" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.2-3.9">
+            <code>peer</code> (OPTIONAL, string): with <code>watch</code>, the client's name for itself, so that its own changes are not streamed back to it (<a href="#sec-4-12" class="auto internal xref">Section 4.12</a>).<a href="#section-4.2-3.9" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.2-3.10">
+            <code>expand</code> (OPTIONAL): an array of requested resources that are collections, whose members the client also wants (<a href="#sec-4-13" class="auto internal xref">Section 4.13</a>).<a href="#section-4.2-3.10" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.2-3.11">
+            <code>compact</code> (OPTIONAL, boolean, default <code>false</code>): asks for compact results in the JSON format (<a href="#sec-5-1" class="auto internal xref">Section 5.1</a>).<a href="#section-4.2-3.11" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.2-3.12">
+            <code>history</code> (OPTIONAL, boolean, default <code>false</code>): asks for every version between each baseline and the current one (<a href="#sec-4-14" class="auto internal xref">Section 4.14</a>).<a href="#section-4.2-3.12" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.2-3.13">
+            <code>unchanged</code> (OPTIONAL, boolean, default <code>true</code>): with <code>false</code>, the server omits the result of each resource that did not change for the client: status <code>304</code>, or status <code>404</code> for a baseline of <code>null</code>. A requested resource without a result is then unchanged. This applies equally to next URIs, shared results and watches for the request.<a href="#section-4.2-3.13" class="pilcrow">¶</a>
+</li>
+        </ul>
+<p id="section-4.2-4">Members not defined here MUST be ignored.<a href="#section-4.2-4" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-4-3">
+<section id="section-4.3">
+        <h3 id="name-request-errors">
+<a href="#section-4.3" class="section-number selfRef">4.3. </a><a href="#name-request-errors" class="section-name selfRef">Request Errors</a>
+        </h3>
+<p id="section-4.3-1">Following Section 2.1 of <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span>, and using problem details <span>[<a href="#RFC9457" class="cite xref">RFC9457</a>]</span> in the response content:<a href="#section-4.3-1" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-4.3-2.1">A request without a <code>Content-Type</code>, or whose content is not valid JSON, fails with <code>400 (Bad Request)</code>.<a href="#section-4.3-2.1" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.3-2.2">Content that is valid JSON but does not satisfy <a href="#sec-4-2" class="auto internal xref">Section 4.2</a> fails with <code>422 (Unprocessable Content)</code>; for example, <code>baselines</code> missing or not an object, a member name that is not a resource name, a baseline that is neither <code>null</code> nor a version, or a flag that is not a boolean.<a href="#section-4.3-2.2" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.3-2.3">A server that supports QUERY at the target but not this format responds <code>415 (Unsupported Media Type)</code> and lists its formats in <code>Accept-Query</code> (Section 3 of <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span>).<a href="#section-4.3-2.3" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.3-2.4">A request whose <code>Accept</code> field excludes both result formats (<a href="#sec-5" class="auto internal xref">Section 5</a>) fails with <code>406 (Not Acceptable)</code>.<a href="#section-4.3-2.4" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.3-2.5">A server MUST bound the number of resources and the size of the content it accepts; beyond those bounds it responds <code>413 (Content Too Large)</code>.<a href="#section-4.3-2.5" class="pilcrow">¶</a>
+</li>
+        </ul>
+<p id="section-4.3-3">A sync resource SHOULD include <code>Accept-Query: "application/sync-baseline+json"</code> in its responses to requests other than successful SYNC requests (for example, in error responses, redirects, and responses to <code>OPTIONS</code>); a client whose SYNC request succeeded already uses the format.<a href="#section-4.3-3" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-4-4">
+<section id="section-4.4">
+        <h3 id="name-per-resource-results">
+<a href="#section-4.4" class="section-number selfRef">4.4. </a><a href="#name-per-resource-results" class="section-name selfRef">Per-Resource Results</a>
+        </h3>
+<p id="section-4.4-1">If every requested resource is unchanged, the server MAY respond <code>204 (No Content)</code>. Otherwise it responds <code>200 (OK)</code> with a result for each requested resource, in one of the formats of <a href="#sec-5" class="auto internal xref">Section 5</a>, or redirects to a shared result (<a href="#sec-4-9" class="auto internal xref">Section 4.9</a>). Each result has a status whose meaning is that of the corresponding HTTP status code for that resource:<a href="#section-4.4-1" class="pilcrow">¶</a></p>
+<table class="center" id="table-1">
+          <caption><a href="#table-1" class="selfRef">Table 1</a></caption>
+<thead>
+            <tr>
+              <th class="text-left" rowspan="1" colspan="1">Status</th>
+              <th class="text-left" rowspan="1" colspan="1">Meaning</th>
+              <th class="text-left" rowspan="1" colspan="1">Present</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">200</td>
+              <td class="text-left" rowspan="1" colspan="1">An update follows.</td>
+              <td class="text-left" rowspan="1" colspan="1">the version after the update; for a patch, its baseline and format; for a full representation, its media type; the content, or a link</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">304</td>
+              <td class="text-left" rowspan="1" colspan="1">The baseline is the current version.</td>
+              <td class="text-left" rowspan="1" colspan="1">the current version</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">404</td>
+              <td class="text-left" rowspan="1" colspan="1">The resource does not exist, is outside the scope of the sync resource, or the requester may not read it.</td>
+              <td class="text-left" rowspan="1" colspan="1">nothing else</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">409</td>
+              <td class="text-left" rowspan="1" colspan="1">The server does not retain the baseline and <code>recover</code> is <code>false</code>.</td>
+              <td class="text-left" rowspan="1" colspan="1">nothing else</td>
+            </tr>
+          </tbody>
+        </table>
+<p id="section-4.4-3">When the server does not retain a baseline and <code>recover</code> is <code>true</code>, it SHOULD return the full representation and MAY indicate that the baseline was not recognized; see <a href="#sec-9-3" class="auto internal xref">Section 9.3</a> before doing so.<a href="#section-4.4-3" class="pilcrow">¶</a></p>
+<p id="section-4.4-4">A result for one resource MUST NOT depend on whether any other requested resource could be resolved.<a href="#section-4.4-4" class="pilcrow">¶</a></p>
+<p id="section-4.4-5">A response carries one HTTP status code for the exchange and a status per resource in its content, in the manner of WebDAV's <code>207 (Multi-Status)</code> <span>[<a href="#RFC4918" class="cite xref">RFC4918</a>]</span>. <code>207</code> is not used because it is defined together with an XML response format.<a href="#section-4.4-5" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-4-5">
+<section id="section-4.5">
+        <h3 id="name-updates-and-media-types">
+<a href="#section-4.5" class="section-number selfRef">4.5. </a><a href="#name-updates-and-media-types" class="section-name selfRef">Updates and Media Types</a>
+        </h3>
+<p id="section-4.5-1">An update is either a <strong>patch</strong>, which applies to the client's copy at the baseline and is described by a patch media type, or the <strong>full representation</strong>, with the resource's own media type. A result carries a patch only if it states the patch's baseline; a result with no baseline carries the full representation.<a href="#section-4.5-1" class="pilcrow">¶</a></p>
+<p id="section-4.5-2">How a representation is held and carried depends only on its media type:<a href="#section-4.5-2" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-4.5-3.1">
+            <strong>JSON types</strong> (<code>application/json</code> and any type with the <code>+json</code> suffix <span>[<a href="#RFC6839" class="cite xref">RFC6839</a>]</span>): a JSON value.<a href="#section-4.5-3.1" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.5-3.2">
+            <strong>Text types</strong>: <code>text/*</code>, <code>application/xml</code> and types with the <code>+xml</code> suffix, <code>application/javascript</code>, and any media type with a <code>charset</code> parameter. The representation is UTF-8 <span>[<a href="#RFC3629" class="cite xref">RFC3629</a>]</span> text.<a href="#section-4.5-3.2" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.5-3.3">
+            <strong>All other types</strong>: a sequence of octets.<a href="#section-4.5-3.3" class="pilcrow">¶</a>
+</li>
+        </ul>
+<p id="section-4.5-4">Patch formats:<a href="#section-4.5-4" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-4.5-5.1">
+            <code>application/json-patch+json</code> <span>[<a href="#RFC6902" class="cite xref">RFC6902</a>]</span>, for JSON types.<a href="#section-4.5-5.1" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.5-5.2">
+            <code>application/merge-patch+json</code> <span>[<a href="#RFC7396" class="cite xref">RFC7396</a>]</span>, for JSON types. Merge Patch cannot express setting an object member to <code>null</code> and replaces arrays as a whole; a server MUST NOT use it for a change it cannot express.<a href="#section-4.5-5.2" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.5-5.3">
+            <code>application/sync-splice+json</code> (<a href="#sec-6" class="auto internal xref">Section 6</a>), for text and other non-JSON types.<a href="#section-4.5-5.3" class="pilcrow">¶</a>
+</li>
+        </ul>
+<p id="section-4.5-6">For each resource the server MAY use any format in the client's <code>accept</code> list that applies to the resource's media type and can express the change. It SHOULD use the one whose content is smallest, preferring the earlier format in the list when sizes are equal, and SHOULD send the full representation instead when no such patch is smaller. The server MUST send the full representation when the resource's media type differs between the baseline and the current version. A server MAY always send the full representation, and clients MUST accept it for any resource.<a href="#section-4.5-6" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-4-6">
+<section id="section-4.6">
+        <h3 id="name-client-processing">
+<a href="#section-4.6" class="section-number selfRef">4.6. </a><a href="#name-client-processing" class="section-name selfRef">Client Processing</a>
+        </h3>
+<p id="section-4.6-1">Before applying a patch, a client MUST check that the patch's baseline equals the version it holds and MUST discard the result otherwise. If applying any part of an update fails, the client MUST leave its copy unchanged. In both cases the client can repeat the request with a <code>null</code> baseline for that resource.<a href="#section-4.6-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-4-7">
+<section id="section-4.7">
+        <h3 id="name-consistent-snapshots">
+<a href="#section-4.7" class="section-number selfRef">4.7. </a><a href="#name-consistent-snapshots" class="section-name selfRef">Consistent Snapshots</a>
+        </h3>
+<p id="section-4.7-1">When a request has <code>"consistent": true</code>, the server either returns results that all describe one state of the server, or reports that it did not.<a href="#section-4.7-1" class="pilcrow">¶</a></p>
+<p id="section-4.7-2">A server that honors the request MUST compute every result from the states of the requested resources at one instant between its receipt of the request and its response, as if all were read atomically, and MUST send <code>Sync-Consistent: ?1</code> (a Structured Field Boolean <span>[<a href="#RFC9651" class="cite xref">RFC9651</a>]</span>) in the response. A server that cannot provide such a snapshot MUST send <code>Sync-Consistent: ?0</code>, and MUST NOT send <code>?1</code>. A client that requires consistency MUST treat a response without <code>Sync-Consistent: ?1</code> as not meeting that requirement.<a href="#section-4.7-2" class="pilcrow">¶</a></p>
+<p id="section-4.7-3">Without consistent snapshots, results for different resources can reflect different moments, even within one request, because a server typically reads them separately. Separate requests for the resources have the same problem, more severely. <a href="#sec-8-2" class="auto internal xref">Section 8.2</a> measures both.<a href="#section-4.7-3" class="pilcrow">¶</a></p>
+<p id="section-4.7-4">The guarantee concerns the states from which the results are computed. Links (<a href="#sec-4-8" class="auto internal xref">Section 4.8</a>) do not weaken it, because each link names an update between two fixed versions.<a href="#section-4.7-4" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-4-8">
+<section id="section-4.8">
+        <h3 id="name-links-to-immutable-updates">
+<a href="#section-4.8" class="section-number selfRef">4.8. </a><a href="#name-links-to-immutable-updates" class="section-name selfRef">Links to Immutable Updates</a>
+        </h3>
+<p id="section-4.8-1">When a request has <code>"links": true</code>, the server MAY return, for any result with status <code>200</code>, a link in place of the content. A link is a URI reference, resolved against the target URI, that identifies a resource whose representation is exactly the content the result would otherwise carry: the patch (with the patch's media type) or the full representation (with the resource's media type). A client retrieves it with <code>GET</code>.<a href="#section-4.8-1" class="pilcrow">¶</a></p>
+<p id="section-4.8-2">The content identified by a link never changes, because it is determined by the resource, the two versions, and the format (<a href="#sec-3" class="auto internal xref">Section 3</a>). A server therefore:<a href="#section-4.8-2" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-4.8-3.1">MUST return the same content for every successful <code>GET</code> of a link;<a href="#section-4.8-3.1" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.8-3.2">SHOULD make responses cacheable for as long as it expects to retain the versions involved; for resources that are the same for every requester, <code>Cache-Control: public</code> with a long lifetime lets shared caches serve every client that catches up from the same state;<a href="#section-4.8-3.2" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.8-3.3">MUST apply to a <code>GET</code> of a link the same access control as to a <code>GET</code> of the resource, for the requester of that <code>GET</code>;<a href="#section-4.8-3.3" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.8-3.4">MUST respond <code>404 (Not Found)</code> or <code>410 (Gone)</code> when it no longer retains the versions involved; the client then repeats the SYNC request for that resource without links;<a href="#section-4.8-3.4" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.8-3.5">MUST NOT allow a link to be forged or altered to identify other content, and SHOULD use links that do not reveal resource names or version identifiers (<a href="#sec-9-7" class="auto internal xref">Section 9.7</a>).<a href="#section-4.8-3.5" class="pilcrow">¶</a>
+</li>
+        </ul>
+<p id="section-4.8-4">Because shared caches that do not yet store QUERY responses do store GET responses, links let a deployment place the bulk of a catch-up in today's caches. <a href="#sec-8-3" class="auto internal xref">Section 8.3</a> measures this.<a href="#section-4.8-4" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-4-9">
+<section id="section-4.9">
+        <h3 id="name-shared-results">
+<a href="#section-4.9" class="section-number selfRef">4.9. </a><a href="#name-shared-results" class="section-name selfRef">Shared Results</a>
+        </h3>
+<p id="section-4.9-1">When a request has <code>"redirect": true</code>, the server MAY respond <code>303 (See Other)</code> with a <code>Location</code> field instead of the results (Section 2.5 of <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span>). The URI in <code>Location</code> identifies a <em>shared result</em>: a resource whose <code>GET</code> returns, with status <code>200 (OK)</code>, the response the request would otherwise have received at that moment, in the result format that the request's <code>Accept</code> field selected (<a href="#sec-5" class="auto internal xref">Section 5</a>), including its <code>Sync-Consistent</code> and <code>Sync-Delta-Complete</code> fields. A client retrieves it with <code>GET</code>.<a href="#section-4.9-1" class="pilcrow">¶</a></p>
+<p id="section-4.9-2">The purpose is that clients in the same state, sending the same request at about the same time, are directed to one URI, so that a shared cache answers all of them from one response; this is the case when many clients reconnect after an outage or a deployment. Unlike the URI that <code>Location</code> carries in a <code>2xx</code> response to QUERY (Section 2.4 of <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span>), which identifies the query and whose results change over time, a shared result identifies the results at one state. Therefore:<a href="#section-4.9-2" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-4.9-3.1">The URI MUST identify the request and the version that each result leads to, so that two requests receive the same URI only if they would receive the same results, and a change to any requested resource leads to a different URI. The content of a shared result then never changes.<a href="#section-4.9-3.1" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.9-3.2">The requirements for links (<a href="#sec-4-8" class="auto internal xref">Section 4.8</a>) apply to shared results: the same content for every successful <code>GET</code>; cacheability; access control for the requester of each <code>GET</code>, for every resource whose result is <code>200</code> or <code>304</code> in the shared result; <code>404 (Not Found)</code> or <code>410 (Gone)</code> when the server no longer retains a version involved; and protection against forgery and alteration.<a href="#section-4.9-3.2" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.9-3.3">A server MUST NOT redirect a request when every requested resource is unchanged (<a href="#sec-4-4" class="auto internal xref">Section 4.4</a>).<a href="#section-4.9-3.3" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.9-3.4">A server SHOULD redirect only when shared caches may store the shared result, that is, when the results are the same for every requester; otherwise the redirect costs the client a round trip without benefit.<a href="#section-4.9-3.4" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.9-3.5">A server MUST NOT send a URI longer than the intermediaries on its path are expected to accept; Section 4.1 of <span>[<a href="#RFC9110" class="cite xref">RFC9110</a>]</span> recommends support for URIs of at least 8000 octets. It sends the results directly instead.<a href="#section-4.9-3.5" class="pilcrow">¶</a>
+</li>
+        </ul>
+<p id="section-4.9-4">A client that receives <code>404</code> or <code>410</code> for a shared result, or cannot retrieve it, SHOULD repeat the request without <code>redirect</code>.<a href="#section-4.9-4" class="pilcrow">¶</a></p>
+<p id="section-4.9-5">A <code>303</code> response to a SYNC request names the state at the time it was generated. A cache that stores QUERY responses (Section 2.7 of <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span>) can reuse it only within the freshness lifetime the server gives it, and the results it leads to are then as old as that response; a server SHOULD give the <code>303</code> response a lifetime no longer than it is willing for results to be stale, or none.<a href="#section-4.9-5" class="pilcrow">¶</a></p>
+<p id="section-4.9-6">Clients that implement the Fetch standard <span>[<a href="#FETCH" class="cite xref">FETCH</a>]</span> follow a <code>303</code> response with <code>GET</code> on their own. The <code>redirect</code> member exists because other clients might not.<a href="#section-4.9-6" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-4-10">
+<section id="section-4.10">
+        <h3 id="name-partial-results">
+<a href="#section-4.10" class="section-number selfRef">4.10. </a><a href="#name-partial-results" class="section-name selfRef">Partial Results</a>
+        </h3>
+<p id="section-4.10-1">The <code>Sync-Delta-Complete</code> response field is a Boolean Structured Field. <code>?0</code> indicates that results for some requested resources (or, with <code>expand</code>, some members) were omitted, for example to bound the work of one request; the client SHOULD request the omitted resources again. If the field is absent or <code>?1</code>, every requested resource has a result, or, with <code>"unchanged": false</code>, has none because it did not change. A server SHOULD omit the field when its value would be <code>?1</code>.<a href="#section-4.10-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-4-11">
+<section id="section-4.11">
+        <h3 id="name-next-uris">
+<a href="#section-4.11" class="section-number selfRef">4.11. </a><a href="#name-next-uris" class="section-name selfRef">Next URIs</a>
+        </h3>
+<p id="section-4.11-1">When a request has <code>"next": true</code>, the server MAY include in its response the <code>Sync-Next</code> response field, a Structured Field String <span>[<a href="#RFC9651" class="cite xref">RFC9651</a>]</span> holding a URI reference resolved against the target URI. The URI identifies the same request (the same resources, members, and result format) with each baseline replaced by the version the corresponding result leads to, or <code>null</code> for a result with status <code>404</code> or <code>409</code>. A <code>GET</code> of it is processed as that request would be at the time of the <code>GET</code>, and its response has the same form, including a <code>Sync-Next</code> field for the request after that. A shared result (<a href="#sec-4-9" class="auto internal xref">Section 4.9</a>) for a request with <code>"next": true</code> carries the <code>Sync-Next</code> field that the direct response would.<a href="#section-4.11-1" class="pilcrow">¶</a></p>
+<p id="section-4.11-2">Clients that hold the same versions of the same resources hold the same next URI, so their next catch-up is the same <code>GET</code>, which shared caches can answer. A population of clients that were current when they lost their connection can therefore reconnect at the cost of one request to the origin per state, and clients that poll do not reach the origin while nothing has changed. The response to a <code>GET</code> of a next URI reflects the state of the server when it was generated: its freshness lifetime is the server's to choose, as for any <code>GET</code>, and <a href="#sec-8-1" class="auto internal xref">Section 8.1</a> applies to results that depend on the requester. The entity tag of such a response SHOULD identify the state its results lead to, so that a conditional request (<span>[<a href="#RFC9110" class="cite xref">RFC9110</a>]</span>, Section 13) can confirm that nothing changed without transferring the results.<a href="#section-4.11-2" class="pilcrow">¶</a></p>
+<p id="section-4.11-3">A client MUST use a next URI only while it holds exactly the versions the URI names, for the resources it names; otherwise, and when the <code>GET</code> fails, it sends a request. A server SHOULD NOT send a next URI longer than intermediaries are expected to accept (<a href="#sec-4-9" class="auto internal xref">Section 4.9</a>). The requirements of <a href="#sec-9-7" class="auto internal xref">Section 9.7</a> apply to next URIs.<a href="#section-4.11-3" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-4-12">
+<section id="section-4.12">
+        <h3 id="name-watching">
+<a href="#section-4.12" class="section-number selfRef">4.12. </a><a href="#name-watching" class="section-name selfRef">Watching</a>
+        </h3>
+<p id="section-4.12-1">When a request has <code>"watch": true</code> and its <code>Accept</code> field accepts <code>text/event-stream</code>, a server that supports watching MAY respond with a stream of events in the Server-Sent Events format <span>[<a href="#HTML" class="cite xref">HTML</a>]</span> (<code>Content-Type: text/event-stream</code>). A server that does not support it responds as if <code>watch</code> were absent; a client recognizes this by the content type of the response.<a href="#section-4.12-1" class="pilcrow">¶</a></p>
+<p id="section-4.12-2">Each event has the event type <code>sync</code>. Its data is a result document in the JSON format of <a href="#sec-5-1" class="auto internal xref">Section 5.1</a>, or an object whose only member, <code>href</code>, is a URI reference identifying a shared result (<a href="#sec-4-9" class="auto internal xref">Section 4.9</a>) that holds the result document. The first event brings every requested resource current, as the response to the request without <code>watch</code> would. Each later event carries results for the resources that changed since the previous event, as updates from the versions the previous events led to; a resource that has ceased to exist, or that the requester may no longer read, has status <code>404</code>. A server:<a href="#section-4.12-2" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-4.12-3.1">MUST evaluate access control for every event as for a request by the same requester at that time;<a href="#section-4.12-3.1" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.12-3.2">MAY combine changes that occur before an event is sent into that event, so that a client that reads slowly receives the net change rather than every intermediate version;<a href="#section-4.12-3.2" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.12-3.3">with <code>"consistent": true</code>, MUST compute every event from one state of all requested resources, as for a consistent request (<a href="#sec-4-7" class="auto internal xref">Section 4.7</a>), and send <code>Sync-Consistent</code> in the response, so that changes made together are delivered together and the client never holds a combination that did not exist;<a href="#section-4.12-3.3" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-4.12-3.4">SHOULD send comment lines at intervals, so that intermediaries do not close a stream that is idle.<a href="#section-4.12-3.4" class="pilcrow">¶</a>
+</li>
+        </ul>
+<p id="section-4.12-4">When the stream ends, or the client cannot apply an event, the client sends the request again with the versions it holds and so receives the net change since. Event identifiers and <code>Last-Event-ID</code> are not used: the baselines of the request are the point of resumption.<a href="#section-4.12-4" class="pilcrow">¶</a></p>
+<p id="section-4.12-5">A client that also changes the resources (<a href="#sec-7" class="auto internal xref">Section 7</a>) MAY name itself with <code>peer</code>, a string of 1 to 128 printable US-ASCII characters other than space, chosen at random with at least 64 bits of entropy, and send the same <code>peer</code> with its changes. When a server applies a change that carries the <code>peer</code> of a watch with the same credentials, it treats that watch's client as holding the versions in the change's response, which bring it current, and does not stream that change back to it: later events carry updates from those versions. A server MUST NOT do this for a change sent with other credentials, since one requester could otherwise keep another's client from seeing a change. Braid's <code>Peer</code> header field <span>[<a href="#BRAID" class="cite xref">BRAID</a>]</span> serves the same purpose. With <code>"links": true</code>, a server MAY send an event whose results are large as a link to a shared result: clients that receive the same change from the same versions receive the same link, so that a shared cache serves the content of the event to all of them.<a href="#section-4.12-5" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-4-13">
+<section id="section-4.13">
+        <h3 id="name-collections">
+<a href="#section-4.13" class="section-number selfRef">4.13. </a><a href="#name-collections" class="section-name selfRef">Collections</a>
+        </h3>
+<p id="section-4.13-1">A collection is a resource whose representation is a JSON value naming other resources, its members: an array of resource names (<a href="#sec-2" class="auto internal xref">Section 2</a>), or an object whose member names are resource names; other elements and member names are not members. A client that wants a collection's members without knowing their names in advance names the collection in <code>expand</code>.<a href="#section-4.13-1" class="pilcrow">¶</a></p>
+<p id="section-4.13-2">For each collection in <code>expand</code>, the server adds a result, as for baseline <code>null</code>, for each member that the client does not have: a member that is not requested and that was not a member of the collection at the client's baseline for it (every member when that baseline is <code>null</code> or not retained). When the collection is an object whose member values are the members' versions (<a href="#sec-3" class="auto internal xref">Section 3</a>), the client's version of the collection also gives its version of each member: for a member that is not requested, the server uses the value at the client's baseline for the collection as the member's baseline, and adds the member's result unless it is <code>304</code>. A server that does not retain that version of the member sends the member in full, as for an unrecognized baseline (<a href="#sec-4-4" class="auto internal xref">Section 4.4</a>); a value that is not a version of the member is not a baseline. A client then requests only the collection, and receives the changes to all its members, as patches, in one response. The server reads the members from the same state as the collection; with <code>"consistent": true</code>, from the same snapshot (<a href="#sec-4-7" class="auto internal xref">Section 4.7</a>), so that the client never holds a collection naming a member it cannot have. It omits members that do not exist or that the requester may not read. A client that holds a member keeps it current by requesting it, as any resource; when a member leaves the collection, the client discards it unless it requested it for its own sake. Because members are compared with the client's version of the collection, a client that holds many members need not name them all in one request: it can request them in several, each with the collection.<a href="#section-4.13-2" class="pilcrow">¶</a></p>
+<p id="section-4.13-3">A server MAY bound the results added to one response, and indicates with <code>Sync-Delta-Complete: ?0</code> (<a href="#sec-4-10" class="auto internal xref">Section 4.10</a>) that it omitted some; the client requests the members it lacks by name. A next URI (<a href="#sec-4-11" class="auto internal xref">Section 4.11</a>) and a shared result (<a href="#sec-4-9" class="auto internal xref">Section 4.9</a>) for a request with <code>expand</code> cover the members that its results include, and a <code>GET</code> of a next URI expands the same collections. A watch (<a href="#sec-4-12" class="auto internal xref">Section 4.12</a>) follows the membership: when a collection changes, its new members are sent in full in the same event, members that left are no longer watched, and a member named before it exists is sent when it is created.<a href="#section-4.13-3" class="pilcrow">¶</a></p>
+<p id="section-4.13-4">Adding a member and listing it in its collection in one atomic change (<a href="#sec-7" class="auto internal xref">Section 7</a>) makes both visible together. With <code>"merge": "always"</code> (<a href="#sec-7-3" class="auto internal xref">Section 7.3</a>), members that clients add to a collection array concurrently are all kept.<a href="#section-4.13-4" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-4-14">
+<section id="section-4.14">
+        <h3 id="name-history">
+<a href="#section-4.14" class="section-number selfRef">4.14. </a><a href="#name-history" class="section-name selfRef">History</a>
+        </h3>
+<p id="section-4.14-1">A client that needs every version, not only the net change (for an audit log, for undo, or to apply each change in turn), sends <code>"history": true</code>. For a resource whose result is an update from a baseline the server retains, a server that retains the versions between the baseline and the current version MAY include them: the result has an <code>updates</code> member, an array with one entry per version after the baseline, oldest first, each an update from the previous version (<code>from</code>, <code>to</code>, <code>format</code> and <code>data</code>) or a full representation (<code>from</code> <code>null</code>, <code>to</code>, <code>type</code> and <code>data</code>), as in <a href="#sec-5-1" class="auto internal xref">Section 5.1</a>. The last entry's <code>to</code> is the result's <code>to</code>. The client applies the entries in order. A server that cannot list the versions, or for which they do not form one sequence (for example because the resource was removed in between), sends the net update. History is defined for the JSON result format; a server does not respond to such a request with a shared result (<a href="#sec-4-9" class="auto internal xref">Section 4.9</a>), and watches with <code>"history": true</code> send every version in each event, even when they combine several changes into one event.<a href="#section-4.14-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+</section>
+</div>
+<div id="sec-5">
+<section id="section-5">
+      <h2 id="name-result-formats">
+<a href="#section-5" class="section-number selfRef">5. </a><a href="#name-result-formats" class="section-name selfRef">Result Formats</a>
+      </h2>
+<p id="section-5-1">The server selects a result format by proactive negotiation on <code>Accept</code> (<span>[<a href="#RFC9110" class="cite xref">RFC9110</a>]</span>, Section 12.5.1) and MUST include <code>Vary: Accept</code> in responses whose content depends on it. If neither format is acceptable it responds <code>406</code>. Without an <code>Accept</code> field, or when both are equally acceptable, the JSON format is used.<a href="#section-5-1" class="pilcrow">¶</a></p>
+<div id="sec-5-1">
+<section id="section-5.1">
+        <h3 id="name-json-application-sync-resul">
+<a href="#section-5.1" class="section-number selfRef">5.1. </a><a href="#name-json-application-sync-resul" class="section-name selfRef">JSON (<code>application/sync-result+json</code>)</a>
+        </h3>
+<div class="lang-json sourcecode" id="section-5.1-1">
+<pre>
+{
+  "results": {
+    "/users":  { "status": 200, "from": "a4f2", "to": "c93b",
+                 "format": "application/merge-patch+json",
+                 "data": { "1": { "email": "new@example.com" } } },
+    "/doc.md": { "status": 200, "from": ["alice-17", "bob-9"],
+                 "to": "alice-18",
+                 "format": "application/sync-splice+json",
+                 "data": { "unit": "codepoint",
+                           "splices": [[120, 4, "SYNC"]] } },
+    "/logo":   { "status": 200, "from": null, "to": "l7",
+                 "type": "image/png",
+                 "href": "/sync/u/8Jv3Qm0yX4sZt2cHkT1qLw..." },
+    "/config": { "status": 304, "to": "5d0e" },
+    "/gone":   { "status": 404 }
+  }
+}
+</pre><a href="#section-5.1-1" class="pilcrow">¶</a>
+</div>
+<p id="section-5.1-2">For status <code>200</code>: <code>from</code> is the patch's baseline, or <code>null</code> for a full representation; <code>to</code> is the version after the update; <code>format</code> is the patch media type (patches only); <code>type</code> is the resource's media type (full representations only). The content is in <code>data</code>, or is replaced by <code>href</code> (<a href="#sec-4-8" class="auto internal xref">Section 4.8</a>). For full representations, <code>data</code> is the JSON value for JSON types, a string for text types, and for other types the base64 encoding (<span>[<a href="#RFC4648" class="cite xref">RFC4648</a>]</span>, Section 4) of the octets with <code>"encoding": "base64"</code>. For status <code>304</code>, <code>to</code> is the current version.<a href="#section-5.1-2" class="pilcrow">¶</a></p>
+<p id="section-5.1-3">When the request has <code>"compact": true</code>, a result with status <code>200</code> omits <code>status</code>, a patch omits <code>format</code> when it is the first format in the request's <code>accept</code> list (or its default) that applies to the resource's media type (a JSON patch format for JSON types, <code>application/sync-splice+json</code> for others), and a splice document omits <code>unit</code> when the media type implies it (<a href="#sec-6" class="auto internal xref">Section 6</a>). A client knows the media type of the version a patch applies to, and so the format. A result with <code>to</code> and without <code>status</code> has status <code>200</code>.<a href="#section-5.1-3" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-5-2">
+<section id="section-5.2">
+        <h3 id="name-multipart-multipart-mixed">
+<a href="#section-5.2" class="section-number selfRef">5.2. </a><a href="#name-multipart-multipart-mixed" class="section-name selfRef">Multipart (<code>multipart/mixed</code>)</a>
+        </h3>
+<p id="section-5.2-1">The response is a <code>multipart/mixed</code> entity <span>[<a href="#RFC2046" class="cite xref">RFC2046</a>]</span> with one body part per requested resource. Body part header fields:<a href="#section-5.2-1" class="pilcrow">¶</a></p>
+<table class="center" id="table-2">
+          <caption><a href="#table-2" class="selfRef">Table 2</a></caption>
+<thead>
+            <tr>
+              <th class="text-left" rowspan="1" colspan="1">Field</th>
+              <th class="text-left" rowspan="1" colspan="1">Value</th>
+              <th class="text-left" rowspan="1" colspan="1">Present</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>Sync-Resource</code>
+</td>
+              <td class="text-left" rowspan="1" colspan="1">Structured Field String: the resource name</td>
+              <td class="text-left" rowspan="1" colspan="1">always</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>Sync-Status</code>
+</td>
+              <td class="text-left" rowspan="1" colspan="1">Structured Field Integer: 200, 304, 404, or 409</td>
+              <td class="text-left" rowspan="1" colspan="1">always</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>Version</code>
+</td>
+              <td class="text-left" rowspan="1" colspan="1">List of Strings: the version after the update</td>
+              <td class="text-left" rowspan="1" colspan="1">200, 304</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>Parents</code>
+</td>
+              <td class="text-left" rowspan="1" colspan="1">List of Strings: the patch's baseline</td>
+              <td class="text-left" rowspan="1" colspan="1">patches only</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>Content-Type</code>
+</td>
+              <td class="text-left" rowspan="1" colspan="1">the patch media type, or the resource's media type</td>
+              <td class="text-left" rowspan="1" colspan="1">200</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>Sync-Href</code>
+</td>
+              <td class="text-left" rowspan="1" colspan="1">Structured Field String: a link (<a href="#sec-4-8" class="auto internal xref">Section 4.8</a>)</td>
+              <td class="text-left" rowspan="1" colspan="1">when the content is a link</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>Sync-Baseline</code>
+</td>
+              <td class="text-left" rowspan="1" colspan="1">Token <code>unrecognized</code>
+</td>
+              <td class="text-left" rowspan="1" colspan="1">optional (<a href="#sec-4-4" class="auto internal xref">Section 4.4</a>)</td>
+            </tr>
+          </tbody>
+        </table>
+<p id="section-5.2-3">The body part's content is the patch or the full representation as octets, or empty for other statuses and for links. <code>Version</code> and <code>Parents</code> follow the syntax of the corresponding fields of <span>[<a href="#BRAID-VERSIONS" class="cite xref">BRAID-VERSIONS</a>]</span>. These are fields of body parts within this format, not HTTP header fields.<a href="#section-5.2-3" class="pilcrow">¶</a></p>
+<p id="section-5.2-4">The multipart format carries representations of any type without re-encoding them.<a href="#section-5.2-4" class="pilcrow">¶</a></p>
+</section>
+</div>
+</section>
+</div>
+<div id="sec-6">
+<section id="section-6">
+      <h2 id="name-the-splice-patch-format-app">
+<a href="#section-6" class="section-number selfRef">6. </a><a href="#name-the-splice-patch-format-app" class="section-name selfRef">The Splice Patch Format (<code>application/sync-splice+json</code>)</a>
+      </h2>
+<p id="section-6-1">A splice document describes replacements of ranges of a representation:<a href="#section-6-1" class="pilcrow">¶</a></p>
+<div class="lang-json sourcecode" id="section-6-2">
+<pre>
+{ "unit": "codepoint",
+  "splices": [[120, 4, "SYNC"], [300, 0, "new line\n"]] }
+</pre><a href="#section-6-2" class="pilcrow">¶</a>
+</div>
+<ul class="normal">
+<li class="normal" id="section-6-3.1">
+          <code>unit</code> (OPTIONAL): <code>"codepoint"</code> or <code>"byte"</code>. If absent, it is <code>"codepoint"</code> when the representation's media type is a text type, and <code>"byte"</code> otherwise.<a href="#section-6-3.1" class="pilcrow">¶</a>
+</li>
+      </ul>
+<p id="section-6-4">  - <code>"codepoint"</code> applies to representations that are valid UTF-8. Positions count Unicode scalar values of the decoded text, and each insertion is a JSON string.   - <code>"byte"</code> applies to any representation. Positions count octets, and each insertion is the base64 encoding (<span>[<a href="#RFC4648" class="cite xref">RFC4648</a>]</span>, Section 4) of the octets to insert.<a href="#section-6-4" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-6-5.1">
+          <code>splices</code>: an array of <code>[start, deleteCount, insert]</code>. Positions refer to the representation the patch applies to. <code>start</code> and <code>deleteCount</code> are non-negative integers. The splices are sorted, and do not overlap: each <code>start</code> is at least the previous <code>start</code> plus the previous <code>deleteCount</code>, and <code>start + deleteCount</code> does not exceed the length of the representation.<a href="#section-6-5.1" class="pilcrow">¶</a>
+</li>
+      </ul>
+<p id="section-6-6">Applying a splice document yields the concatenation of the unchanged ranges and the insertions, in order. A recipient MUST reject a document that violates these rules, and MUST then leave its copy unchanged.<a href="#section-6-6" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-7">
+<section id="section-7">
+      <h2 id="name-atomic-changes">
+<a href="#section-7" class="section-number selfRef">7. </a><a href="#name-atomic-changes" class="section-name selfRef">Atomic Changes</a>
+      </h2>
+<p id="section-7-1">A client changes several resources together by sending <code>POST</code> to the sync resource with content of media type <code>application/sync-changes+json</code>. <code>POST</code> is used because such a request is neither safe nor idempotent; <a href="#sec-7-4" class="auto internal xref">Section 7.4</a> describes how to repeat it safely.<a href="#section-7-1" class="pilcrow">¶</a></p>
+<div id="sec-7-1">
+<section id="section-7.1">
+        <h3 id="name-request-2">
+<a href="#section-7.1" class="section-number selfRef">7.1. </a><a href="#name-request-2" class="section-name selfRef">Request</a>
+        </h3>
+<div class="lang-json sourcecode" id="section-7.1-1">
+<pre>
+{
+  "changes": {
+    "/doc.md": { "base": "v7",
+                 "format": "application/sync-splice+json",
+                 "data": { "unit": "codepoint",
+                           "splices": [[120, 4, "SYNC"]] } },
+    "/todos":  { "base": "t3",
+                 "format": "application/merge-patch+json",
+                 "data": { "3": { "done": true } } },
+    "/new":    { "base": null, "type": "application/json",
+                 "data": { "title": "New" } },
+    "/old":    { "base": "o2", "delete": true }
+  },
+  "merge": true
+}
+</pre><a href="#section-7.1-1" class="pilcrow">¶</a>
+</div>
+<ul class="normal">
+<li class="normal" id="section-7.1-2.1">
+            <code>changes</code> (REQUIRED): an object whose member names are resource names (<a href="#sec-2" class="auto internal xref">Section 2</a>) and whose values are changes.<a href="#section-7.1-2.1" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-7.1-2.2">Each change has a <code>base</code>: the version the change was made from, or <code>null</code> to create a resource that does not exist. It has exactly one of: a patch, given by <code>format</code> (a patch format of <a href="#sec-4-5" class="auto internal xref">Section 4.5</a>) and <code>data</code>; a full representation, given by <code>type</code> and <code>data</code>, with <code>"encoding": "base64"</code> for media types that are neither JSON nor text, as in <a href="#sec-5-1" class="auto internal xref">Section 5.1</a>; or <code>"delete": true</code>, which requires a <code>base</code>. A patch MAY omit <code>format</code>: a change with a <code>base</code>, <code>data</code>, and neither <code>format</code> nor <code>type</code> is a patch in the first format of <code>accept</code> (or its default) that applies to the media type of the version named by <code>base</code>.<a href="#section-7.1-2.2" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-7.1-2.3">
+            <code>merge</code> (OPTIONAL, default <code>false</code>): <code>false</code>, <code>true</code>, or <code>"always"</code>. <code>true</code> allows the server to apply a change whose base is not the current version when the two do not overlap; <code>"always"</code> asks it to merge them in every case (<a href="#sec-7-3" class="auto internal xref">Section 7.3</a>).<a href="#section-7.1-2.3" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-7.1-2.4">
+            <code>accept</code> (OPTIONAL): as in <a href="#sec-4-2" class="auto internal xref">Section 4.2</a>, for the updates in the response.<a href="#section-7.1-2.4" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-7.1-2.5">
+            <code>peer</code> (OPTIONAL): the client's name for itself in its watches (<a href="#sec-4-12" class="auto internal xref">Section 4.12</a>).<a href="#section-7.1-2.5" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-7.1-2.6">
+            <code>compact</code> (OPTIONAL, boolean, default <code>false</code>): as in <a href="#sec-5-1" class="auto internal xref">Section 5.1</a>, results with status <code>200</code> omit <code>status</code>, and an <code>update</code> omits <code>format</code> when it is the first format in <code>accept</code> (or its default) that applies to the resource's media type, and a splice's <code>unit</code> when the media type implies it.<a href="#section-7.1-2.6" class="pilcrow">¶</a>
+</li>
+        </ul>
+<p id="section-7.1-3">Content that is not valid JSON is rejected with <code>400</code>, and content that does not satisfy this section with <code>422</code>, as in <a href="#sec-4-3" class="auto internal xref">Section 4.3</a>.<a href="#section-7.1-3" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-7-2">
+<section id="section-7.2">
+        <h3 id="name-processing">
+<a href="#section-7.2" class="section-number selfRef">7.2. </a><a href="#name-processing" class="section-name selfRef">Processing</a>
+        </h3>
+<p id="section-7.2-1">The server applies all of the changes or none of them. It applies them only if, for every change, the base is the current version of the resource (or is <code>null</code> and the resource does not exist), or <code>merge</code> is <code>true</code> and the change can be merged, or <code>merge</code> is <code>"always"</code> (<a href="#sec-7-3" class="auto internal xref">Section 7.3</a>). It applies them atomically: a consistent snapshot (<a href="#sec-4-7" class="auto internal xref">Section 4.7</a>) and every watcher (<a href="#sec-4-12" class="auto internal xref">Section 4.12</a>) observe all of them or none. The server assigns each changed resource a new version. Access control for each resource is that of a change to the resource by the same requester.<a href="#section-7.2-1" class="pilcrow">¶</a></p>
+<p id="section-7.2-2">The response is <code>200 (OK)</code> when the changes were applied and <code>409 (Conflict)</code> when they were not, with a result per resource in the <code>results</code> member of a JSON result document (<a href="#sec-5-1" class="auto internal xref">Section 5.1</a>):<a href="#section-7.2-2" class="pilcrow">¶</a></p>
+<table class="center" id="table-3">
+          <caption><a href="#table-3" class="selfRef">Table 3</a></caption>
+<thead>
+            <tr>
+              <th class="text-left" rowspan="1" colspan="1">Status</th>
+              <th class="text-left" rowspan="1" colspan="1">Meaning</th>
+              <th class="text-left" rowspan="1" colspan="1">Present</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">200</td>
+              <td class="text-left" rowspan="1" colspan="1">Applied.</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>from</code> (the base) and <code>to</code> (the new version, absent after a deletion); <code>rebased</code>, <code>update</code> and <code>overlapped</code> (<a href="#sec-7-3" class="auto internal xref">Section 7.3</a>)</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">403</td>
+              <td class="text-left" rowspan="1" colspan="1">The requester may read the resource but not change it.</td>
+              <td class="text-left" rowspan="1" colspan="1">nothing else</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">404</td>
+              <td class="text-left" rowspan="1" colspan="1">The resource does not exist, or the requester may not read it.</td>
+              <td class="text-left" rowspan="1" colspan="1">nothing else</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">409</td>
+              <td class="text-left" rowspan="1" colspan="1">The change conflicts with a newer version, or its base is no longer retained.</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>current</code>, <code>reason</code>
+</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">412</td>
+              <td class="text-left" rowspan="1" colspan="1">The base is not the current version, and <code>merge</code> is <code>false</code>.</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>current</code>
+</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">422</td>
+              <td class="text-left" rowspan="1" colspan="1">The change is invalid, or does not apply to its base.</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <code>reason</code>
+</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">424</td>
+              <td class="text-left" rowspan="1" colspan="1">Not applied, because another change could not be.</td>
+              <td class="text-left" rowspan="1" colspan="1">nothing else</td>
+            </tr>
+          </tbody>
+        </table>
+<p id="section-7.2-4"><code>424 (Failed Dependency)</code> has the meaning that <span>[<a href="#RFC4918" class="cite xref">RFC4918</a>]</span> gives it.<a href="#section-7.2-4" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-7-3">
+<section id="section-7.3">
+        <h3 id="name-merging-concurrent-changes">
+<a href="#section-7.3" class="section-number selfRef">7.3. </a><a href="#name-merging-concurrent-changes" class="section-name selfRef">Merging Concurrent Changes</a>
+        </h3>
+<p id="section-7.3-1">A change made from a base B to a resource whose current version is C is merged with the change from B to C, which the server computes.<a href="#section-7.3-1" class="pilcrow">¶</a></p>
+<p id="section-7.3-2">With <code>"merge": true</code>, the change is applied to C when the two affect different parts of the representation:<a href="#section-7.3-2" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-7.3-3.1">JSON representations, changed with JSON Patch or JSON Merge Patch: the parts are JSON Pointer <span>[<a href="#RFC6901" class="cite xref">RFC6901</a>]</span> paths. Two changes conflict when a path that one changes equals, contains, or lies within a path that the other changes. All changes within one array conflict with each other, because positions within it shift.<a href="#section-7.3-3.1" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-7.3-3.2">Representations changed with splices (<a href="#sec-6" class="auto internal xref">Section 6</a>): the parts are ranges of the base. Two changes conflict when the ranges they replace overlap, or when one inserts strictly within a range that the other replaces. Insertions at the same position are both kept, the one already applied first.<a href="#section-7.3-3.2" class="pilcrow">¶</a>
+</li>
+        </ul>
+<p id="section-7.3-4">A server MAY merge a full representation whose base is not the current version as the change from its base to it, which the server computes; otherwise, and for a deletion whose base is not the current version, the change conflicts. A client that asks for merging SHOULD send patches. A conflict is reported with status <code>409</code>, and nothing is applied.<a href="#section-7.3-4" class="pilcrow">¶</a></p>
+<p id="section-7.3-5">With <code>"merge": "always"</code>, the server merges the two changes in every case, by these rules:<a href="#section-7.3-5" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-7.3-6.1">Sequences: text as code points, binary content as bytes, and JSON arrays. Each change deletes elements of B and inserts elements between them. The merge deletes every element of B that either change deletes and keeps every inserted element. Elements inserted at the same place by both changes are kept in order: those of the change from B to C first.<a href="#section-7.3-6.1" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-7.3-6.2">JSON values, member by member and recursively: a member that only one change changes takes that change's value, and a member that one change removes and the other does not change is removed. A value that both change is merged when both make it an object, or both an array, and when both replace the same element of an array; otherwise it takes the client's value, the later change.<a href="#section-7.3-6.2" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-7.3-6.3">A deletion of the resource, a representation whose media type differs from that of B or of C, or a full representation whose base the server no longer retains: the client's change is applied as if its base were C.<a href="#section-7.3-6.3" class="pilcrow">¶</a>
+</li>
+        </ul>
+<p id="section-7.3-7">For text and binary content, the client's change is the splices it sent. The change from B to C is, where the server has them, the edits that made each version from B to C, as they were made, and the server moves the client's change across them one version at a time; otherwise it is an edit that the server infers by comparing the versions. For text it SHOULD then align lines, then words within changed lines, then code points within changed words, so that a word that one change replaces is kept whole; it SHOULD align JSON array elements by equality. Following the edits as made matters: comparing versions can attribute to B a character that two insertions both contain, such as a "." in two inserted words, and so split one of them. A splice that the client sent and that keeps less than half of what it replaces is a replacement as the client made it. A server MAY use any alignment: the merged representation is the server's, and the result tells the client what it is.<a href="#section-7.3-7" class="pilcrow">¶</a></p>
+<p id="section-7.3-8">When a change is applied after merging, its result has <code>"rebased": true</code> and an <code>update</code>: a patch (<code>format</code> and <code>data</code>) or a full representation (<code>type</code> and <code>data</code>, and <code>encoding</code> where needed) that brings the client's copy, its base with its own change applied, to the new version. With <code>"merge": true</code>, the merged representation is determined by B, C, and the change, so every server produces the same result. With <code>"merge": "always"</code>, the result also has <code>"overlapped": true</code> when both changes changed the same part of the representation, so that a client can show the outcome to the user. With <code>"merge": "always"</code>, a change conflicts (<code>409</code>) only when it is a patch whose base the server no longer retains, since the patch cannot be applied.<a href="#section-7.3-8" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-7-4">
+<section id="section-7.4">
+        <h3 id="name-repeating-a-request">
+<a href="#section-7.4" class="section-number selfRef">7.4. </a><a href="#name-repeating-a-request" class="section-name selfRef">Repeating a Request</a>
+        </h3>
+<p id="section-7.4-1">A client that does not receive the response does not know whether the changes were applied. A client SHOULD send an <code>Idempotency-Key</code> header field <span>[<a href="#IDEMPOTENCY" class="cite xref">IDEMPOTENCY</a>]</span> with every request of this kind and repeat the request with the same key and content. A server that supports it MUST answer a repeated request with the response to the first, without applying the changes again; MUST scope keys to the requester, so that no requester ever receives the response to another's request; and MUST reject the reuse of a key with different content with <code>422</code>. A client can also find out whether its changes were applied by sending a SYNC request for the resources: the versions it receives show it.<a href="#section-7.4-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+</section>
+</div>
+<div id="sec-8">
+<section id="section-8">
+      <h2 id="name-interaction-with-http-and-m">
+<a href="#section-8" class="section-number selfRef">8. </a><a href="#name-interaction-with-http-and-m" class="section-name selfRef">Interaction with HTTP, and Measurements</a>
+      </h2>
+<div id="sec-8-1">
+<section id="section-8.1">
+        <h3 id="name-safety-idempotency-caching-">
+<a href="#section-8.1" class="section-number selfRef">8.1. </a><a href="#name-safety-idempotency-caching-" class="section-name selfRef">Safety, Idempotency, Caching, Conditional and Range Requests</a>
+        </h3>
+<p id="section-8.1-1">SYNC requests are QUERY requests and are therefore safe and idempotent. Their responses are cacheable with the request content in the cache key (Section 2.7 of <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span>), under the rules of HTTP caching <span>[<a href="#RFC9111" class="cite xref">RFC9111</a>]</span>. Results usually depend on the requester (<a href="#sec-4-1" class="auto internal xref">Section 4.1</a>); a server MUST NOT let shared caches store responses that do, and SHOULD send <code>Cache-Control: private</code> or <code>no-store</code> for them. A server MUST treat semantically equivalent request content identically, so that a cache's normalization of the content cannot produce an incorrect response. Conditional requests apply to the results (Section 2.6 of <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span>); a server MAY use a resource's strong entity tag as its version identifier, with the caution that entity tags can differ between content codings of one state. Byte ranges are of little use for results (Section 2.8 of <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span>); <a href="#sec-4-10" class="auto internal xref">Section 4.10</a> provides partial results.<a href="#section-8.1-1" class="pilcrow">¶</a></p>
+<p id="section-8.1-2">A server MAY give the results or the query a URI (<code>Content-Location</code>, <code>Location</code>; Sections 2.3 and 2.4 of <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span>). Shared results (<a href="#sec-4-9" class="auto internal xref">Section 4.9</a>) use the redirection of Section 2.5 of <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span> with a URI that names the state as well as the query. Links (<a href="#sec-4-8" class="auto internal xref">Section 4.8</a>) differ in granularity: each names one resource's update, which many different queries share.<a href="#section-8.1-2" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-8-2">
+<section id="section-8.2">
+        <h3 id="name-measured-torn-reads">
+<a href="#section-8.2" class="section-number selfRef">8.2. </a><a href="#name-measured-torn-reads" class="section-name selfRef">Measured: Torn Reads</a>
+        </h3>
+<p id="section-8.2-1">In a measurement accompanying this document, a writer commits one transaction every 5 ms, each changing three related resources together, while a client reads the three resources 300 times per approach and checks invariants that hold in every committed state. With realistic variation in network and store timing, 83% of reads made with three parallel <code>GET</code> requests, and 80% made with three parallel Braid requests (the braid-http library), returned combinations that never existed on the server. One SYNC request without <code>consistent</code> did so in 61% of reads, because its server read the resources separately. SYNC with <code>consistent</code> never did (0 of 300; 95% confidence interval 0 to 1.3%), at the same median latency (57 ms). The repository contains the scripts and the complete results (<code>benchmarks/consistency-results.md</code>).<a href="#section-8.2-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-8-3">
+<section id="section-8.3">
+        <h3 id="name-measured-reconnect-storms">
+<a href="#section-8.3" class="section-number selfRef">8.3. </a><a href="#name-measured-reconnect-storms" class="section-name selfRef">Measured: Reconnect Storms</a>
+        </h3>
+<p id="section-8.3-1">In a second measurement, 100 clients holding the same versions of 50 resources reconnect within one second through a shared cache (nginx). With next URIs (<a href="#sec-4-11" class="auto internal xref">Section 4.11</a>), each client sent one <code>GET</code>, which the cache answered: the origin received one request and sent 40 KiB. Per-resource <code>GET</code> requests with Braid's <code>Parents</code>, made cacheable for the measurement, reached the origin 50 times and sent 66 KiB, with 50 requests per client; when every client received its own results, the origin sent 3.9 MiB, and a Mercure hub replaying the same history sent 4.3 MiB. With 500 clients the origin still received one request and sent 40 KiB, against 21.5 MiB from the hub. With shared results (<a href="#sec-4-9" class="auto internal xref">Section 4.9</a>), each client's <code>QUERY</code> reached the origin and was answered with a <code>303</code> response; the origin sent 100 KiB. When clients went offline at different times (five distinct states), next URIs reached the origin five times, and next URIs whose results carry links (<a href="#sec-4-8" class="auto internal xref">Section 4.8</a>) sent 93 KiB in 65 requests, against 99 KiB in 97 requests for Braid. The repository contains the figures (<code>benchmarks/storm-results.md</code>, <code>benchmarks/storm-results-k500.md</code>).<a href="#section-8.3-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-8-4">
+<section id="section-8.4">
+        <h3 id="name-measured-live-updates">
+<a href="#section-8.4" class="section-number selfRef">8.4. </a><a href="#name-measured-live-updates" class="section-name selfRef">Measured: Live Updates</a>
+        </h3>
+<p id="section-8.4-1">In a third measurement, 100 clients keep 50 resources current while the server commits 10 transactions, each changing several resources together. With watching (<a href="#sec-4-12" class="auto internal xref">Section 4.12</a>) and <code>"consistent": true</code>, no client ever held a combination that did not exist, and a client held each whole transaction 36 ms (median) after it was committed, over a 40 ms round trip. With per-resource subscriptions (braid-http) and with one Mercure event per changed resource, 92% of the states clients held between updates mixed transactions. A Mercure hub publishing one event per transaction kept transactions whole at about the same latency (39 ms), but sends every subscriber of any changed resource the whole transaction: when each client watched 10 of the 50 resources, the hub sent 7.4 MiB and SYNC 1.6 MiB. With links to shared results, the origin sent 0.29 MiB instead of 8.0 MiB, and delivery took one more round trip. The repository contains the figures (<code>benchmarks/live-results.md</code>).<a href="#section-8.4-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-8-5">
+<section id="section-8.5">
+        <h3 id="name-measured-concurrent-writes">
+<a href="#section-8.5" class="section-number selfRef">8.5. </a><a href="#name-measured-concurrent-writes" class="section-name selfRef">Measured: Concurrent Writes</a>
+        </h3>
+<p id="section-8.5-1">In a fourth measurement, 10 writers transfer units between pairs of 20 accounts while readers read every account. With two conditional <code>PUT</code> requests per transfer, 92% of reads saw a wrong total, and 120 debits had to be undone after the second request failed; with one atomic change (<a href="#sec-7" class="auto internal xref">Section 7</a>), no read saw a wrong total, nothing was undone, and transfers completed 1.8 times as fast. When 10 writers edited one text document concurrently, <code>"merge": "always"</code> (<a href="#sec-7-3" class="auto internal xref">Section 7.3</a>) applied all 200 edits on the first attempt, with no edit lost (<code>"merge": true</code>: one retry); whole-document <code>PUT</code> requests with <code>If-Match</code> needed 900 retries and 34 times the bytes, and without <code>If-Match</code> lost 180 of 200 edits. The repository contains the figures (<code>benchmarks/writes-results.md</code>).<a href="#section-8.5-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-8-6">
+<section id="section-8.6">
+        <h3 id="name-measured-collaborative-edit">
+<a href="#section-8.6" class="section-number selfRef">8.6. </a><a href="#name-measured-collaborative-edit" class="section-name selfRef">Measured: Collaborative Editing</a>
+        </h3>
+<p id="section-8.6-1">In a fifth measurement, 10 or 20 editors type into one text document at the same time over a 40 ms round trip, each seeing the others' edits as they arrive, with SYNC (a watch, and atomic changes with <code>"merge": "always"</code> and <code>peer</code>) and with braid-text, which merges with the diamond-types CRDT. Both kept every edit and converged. With 20 editors, an edit reached the other editors in 46 ms (median) with SYNC and 2.1 s with braid-text, whose server delays updates to editors that are typing; SYNC's server used 46% of braid-text's CPU time and kept 6.9 KB for the document against 15.0 KB, and SYNC sent 10% fewer bytes up and 36% fewer down. The repository contains the figures (<code>benchmarks/collab-results.md</code>).<a href="#section-8.6-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-8-7">
+<section id="section-8.7">
+        <h3 id="name-measured-collections">
+<a href="#section-8.7" class="section-number selfRef">8.7. </a><a href="#name-measured-collections" class="section-name selfRef">Measured: Collections</a>
+        </h3>
+<p id="section-8.7-1">In a sixth measurement, a client holding a collection of 500 items reconnects after 20 were added, 10 removed and 30 changed. With a collection that names its members' versions (<a href="#sec-4-13" class="auto internal xref">Section 4.13</a>), one SYNC request of 0.2 KiB brought the client current with 11.1 KiB, against 14.0 KiB for one JMAP request (modelled from RFC 8620) that returns whole objects, 51 requests for WebDAV collection synchronization (modelled from RFC 6578) followed by a <code>GET</code> per changed member, and 511 requests per resource for plain HTTP or Braid. The repository contains the figures (<code>benchmarks/collections-results.md</code>).<a href="#section-8.7-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+</section>
+</div>
+<div id="sec-9">
+<section id="section-9">
+      <h2 id="name-security-considerations">
+<a href="#section-9" class="section-number selfRef">9. </a><a href="#name-security-considerations" class="section-name selfRef">Security Considerations</a>
+      </h2>
+<p id="section-9-1">The companion document <code>SECURITY-ANALYSIS.md</code> discusses these points in detail and states which mitigations the reference implementation enforces. The considerations of <span>[<a href="#RFC9110" class="cite xref">RFC9110</a>]</span> and Section 4 of <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span> apply.<a href="#section-9-1" class="pilcrow">¶</a></p>
+<div id="sec-9-1">
+<section id="section-9.1">
+        <h3 id="name-transport">
+<a href="#section-9.1" class="section-number selfRef">9.1. </a><a href="#name-transport" class="section-name selfRef">Transport</a>
+        </h3>
+<p id="section-9.1-1">Baselines reveal what a client holds; results reveal server state. Requests MUST be sent over a secure connection in any deployment where either is sensitive.<a href="#section-9.1-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-9-2">
+<section id="section-9.2">
+        <h3 id="name-authorization-and-caching">
+<a href="#section-9.2" class="section-number selfRef">9.2. </a><a href="#name-authorization-and-caching" class="section-name selfRef">Authorization and Caching</a>
+        </h3>
+<p id="section-9.2-1">Authorization is evaluated per named resource (<a href="#sec-4-1" class="auto internal xref">Section 4.1</a>); for links, shared results and next URIs, per <code>GET</code> (<a href="#sec-4-8" class="auto internal xref">Section 4.8</a>, <a href="#sec-4-9" class="auto internal xref">Section 4.9</a> and <a href="#sec-4-11" class="auto internal xref">Section 4.11</a>); for watches, per event (<a href="#sec-4-12" class="auto internal xref">Section 4.12</a>); and for atomic changes, per changed resource (<a href="#sec-7-2" class="auto internal xref">Section 7.2</a>). Responses, link content, shared results and the responses to next URIs that depend on the requester MUST NOT be stored by shared caches. A server that makes them public asserts that they are the same for every requester. A server that computes one event for several watchers (for efficiency) MUST do so only for watchers whose access is the same.<a href="#section-9.2-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-9-3">
+<section id="section-9.3">
+        <h3 id="name-probing-versions">
+<a href="#section-9.3" class="section-number selfRef">9.3. </a><a href="#name-probing-versions" class="section-name selfRef">Probing Versions</a>
+        </h3>
+<p id="section-9.3-1">Any mechanism in which a client presents a resume point lets the client learn whether the server recognizes it: here, as a patch versus a full representation, as <code>"baseline": "unrecognized"</code>, or as status <code>409</code>. With guessable identifiers, a requester can learn when resources changed. Version identifiers SHOULD be unguessable where change history is sensitive; servers SHOULD rate-limit per requester, and servers that must not reveal recognition SHOULD omit the <code>unrecognized</code> indication and MAY return full representations.<a href="#section-9.3-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-9-4">
+<section id="section-9.4">
+        <h3 id="name-resource-consumption">
+<a href="#section-9.4" class="section-number selfRef">9.4. </a><a href="#name-resource-consumption" class="section-name selfRef">Resource Consumption</a>
+        </h3>
+<p id="section-9.4-1">One request can name many resources. Servers MUST bound the resources per request and the content size, SHOULD bound the time spent per request, and MAY use partial results (<a href="#sec-4-10" class="auto internal xref">Section 4.10</a>). Rate limits that count requests undercount SYNC; they SHOULD count resources processed. A consistent snapshot (<a href="#sec-4-7" class="auto internal xref">Section 4.7</a>) can require the server to retain state for the duration of a request; servers SHOULD bound that time. A redirect to a shared result (<a href="#sec-4-9" class="auto internal xref">Section 4.9</a>) or a next URI (<a href="#sec-4-11" class="auto internal xref">Section 4.11</a>) moves the cost of computing updates to a <code>GET</code>, which shared caches can absorb. A watch holds a connection and server state for as long as it lasts; servers SHOULD bound the number of watches per requester and in total, and MAY end a watch at any time, since the client resumes from the versions it holds. Merging a change (<a href="#sec-7-3" class="auto internal xref">Section 7.3</a>) costs a comparison of two versions; servers SHOULD bound the size of the representations they merge. Expanding a collection (<a href="#sec-4-13" class="auto internal xref">Section 4.13</a>) turns one request into a result per member; servers SHOULD bound the results added to one response.<a href="#section-9.4-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-9-5">
+<section id="section-9.5">
+        <h3 id="name-replay-and-integrity">
+<a href="#section-9.5" class="section-number selfRef">9.5. </a><a href="#name-replay-and-integrity" class="section-name selfRef">Replay and Integrity</a>
+        </h3>
+<p id="section-9.5-1">A patch applied to a different version than its baseline corrupts the client's copy; <a href="#sec-4-6" class="auto internal xref">Section 4.6</a> requires the client to check. A full representation carries no such check, so a replayed response can roll a client back; where that matters, servers can use version identifiers whose order clients can verify. Response integrity relies on the secure connection.<a href="#section-9.5-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-9-6">
+<section id="section-9.6">
+        <h3 id="name-malformed-patches">
+<a href="#section-9.6" class="section-number selfRef">9.6. </a><a href="#name-malformed-patches" class="section-name selfRef">Malformed Patches</a>
+        </h3>
+<p id="section-9.6-1">A splice or JSON patch received from a compromised or faulty server could attempt out-of-range or overlapping edits. <a href="#sec-6" class="auto internal xref">Section 6</a> requires recipients to validate splice documents before applying them, and <a href="#sec-4-6" class="auto internal xref">Section 4.6</a> requires that a failed update leave the client's copy unchanged.<a href="#section-9.6-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-9-7">
+<section id="section-9.7">
+        <h3 id="name-links-shared-results-and-ne">
+<a href="#section-9.7" class="section-number selfRef">9.7. </a><a href="#name-links-shared-results-and-ne" class="section-name selfRef">Links, Shared Results, and Next URIs</a>
+        </h3>
+<p id="section-9.7-1">Links, shared results and next URIs are retrieved with <code>GET</code>, and their URIs can appear in logs, caches, and referrers. Servers SHOULD use URIs that reveal neither resource names nor version identifiers, MUST prevent them from being forged or altered (for example by authenticating them), and MUST authorize each <code>GET</code> (<a href="#sec-4-8" class="auto internal xref">Section 4.8</a>, <a href="#sec-4-9" class="auto internal xref">Section 4.9</a> and <a href="#sec-4-11" class="auto internal xref">Section 4.11</a>). A server that encodes the request in the URI, as a stateless server does, MUST bound the work a <code>GET</code> can cause as it bounds the request itself (<a href="#sec-9-4" class="auto internal xref">Section 9.4</a>); authenticating the URI ensures that only requests the server accepted can be replayed this way. If the content of a URI is compressed before it is encrypted, its length depends on that content; this reveals nothing to the client, which receives the same information in the results, but can reveal similarity between requests to an observer of URIs who can influence other clients' requests.<a href="#section-9.7-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-9-8">
+<section id="section-9.8">
+        <h3 id="name-compression">
+<a href="#section-9.8" class="section-number selfRef">9.8. </a><a href="#name-compression" class="section-name selfRef">Compression</a>
+        </h3>
+<p id="section-9.8-1">Results echo resource names from the request and can contain confidential data. Compressing such responses enables length-based attacks when an attacker can influence the request and observe response sizes. QUERY requests, and POST requests with the media types of this document, are not CORS-safelisted <span>[<a href="#FETCH" class="cite xref">FETCH</a>]</span> and require a preflight; servers SHOULD NOT allow untrusted origins to send them.<a href="#section-9.8-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-9-9">
+<section id="section-9.9">
+        <h3 id="name-atomic-changes-2">
+<a href="#section-9.9" class="section-number selfRef">9.9. </a><a href="#name-atomic-changes-2" class="section-name selfRef">Atomic Changes</a>
+        </h3>
+<p id="section-9.9-1">Atomic changes (<a href="#sec-7" class="auto internal xref">Section 7</a>) modify resources. Because <code>POST</code> requests of type <code>application/sync-changes+json</code> require a CORS preflight, a page from another origin cannot send one unless the server allows it; servers MUST NOT allow untrusted origins, and SHOULD require authentication that a page from another origin cannot attach on its own. A server MUST authorize each change as a change to that resource by the same requester, and MUST report a resource the requester may not read as absent (<code>404</code>), so that the statuses of a refused request do not reveal it. Idempotency keys (<a href="#sec-7-4" class="auto internal xref">Section 7.4</a>) MUST be scoped to the requester; otherwise one requester could obtain the response to another's request by guessing its key. Merging with <code>"merge": true</code> (<a href="#sec-7-3" class="auto internal xref">Section 7.3</a>) never applies a change to a part of a representation that changed since the client's base, so a client cannot overwrite a change it has not seen. With <code>"merge": "always"</code> it can, as with an unconditional <code>PUT</code>, but only for a value that both changes changed, and the result reports it with <code>"overlapped": true</code>; a server MAY refuse <code>"always"</code> for resources where that is not acceptable, with <code>422</code>.<a href="#section-9.9-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+</section>
+</div>
+<div id="sec-10">
+<section id="section-10">
+      <h2 id="name-fallback-to-post">
+<a href="#section-10" class="section-number selfRef">10. </a><a href="#name-fallback-to-post" class="section-name selfRef">Fallback to POST</a>
+      </h2>
+<p id="section-10-1">Some servers, intermediaries, and libraries do not yet support QUERY. A server MAY accept the same request content with <code>POST</code> and, if it does, MUST process it as it would the QUERY request. A client SHOULD use QUERY and MAY retry with <code>POST</code> when the QUERY request fails with <code>400</code>, <code>404</code>, <code>405</code>, <code>415</code>, or <code>501</code>, or is not answered because a connection is closed, remembering per origin. Intermediaries cannot tell that such a <code>POST</code> is safe and idempotent, so they will not cache or automatically retry it.<a href="#section-10-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-11">
+<section id="section-11">
+      <h2 id="name-iana-considerations">
+<a href="#section-11" class="section-number selfRef">11. </a><a href="#name-iana-considerations" class="section-name selfRef">IANA Considerations</a>
+      </h2>
+<div id="sec-11-1">
+<section id="section-11.1">
+        <h3 id="name-media-types">
+<a href="#section-11.1" class="section-number selfRef">11.1. </a><a href="#name-media-types" class="section-name selfRef">Media Types</a>
+        </h3>
+<p id="section-11.1-1">This document registers four media types in the "Media Types" registry, following the procedures of <span>[<a href="#RFC6838" class="cite xref">RFC6838</a>]</span>, with the following common template values:<a href="#section-11.1-1" class="pilcrow">¶</a></p>
+<ul class="normal">
+<li class="normal" id="section-11.1-2.1">Type name: application<a href="#section-11.1-2.1" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-11.1-2.2">Required parameters: none<a href="#section-11.1-2.2" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-11.1-2.3">Optional parameters: none<a href="#section-11.1-2.3" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-11.1-2.4">Encoding considerations: binary; as for application/json <span>[<a href="#RFC8259" class="cite xref">RFC8259</a>]</span><a href="#section-11.1-2.4" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-11.1-2.5">Security considerations: <a href="#sec-9" class="auto internal xref">Section 9</a> of this document<a href="#section-11.1-2.5" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-11.1-2.6">Interoperability considerations: none<a href="#section-11.1-2.6" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-11.1-2.7">Published specification: this document<a href="#section-11.1-2.7" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-11.1-2.8">Applications that use this media type: HTTP clients and servers that synchronize copies of resources<a href="#section-11.1-2.8" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-11.1-2.9">Fragment identifier considerations: as for the "+json" structured syntax suffix <span>[<a href="#RFC6839" class="cite xref">RFC6839</a>]</span><a href="#section-11.1-2.9" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-11.1-2.10">Additional information: Deprecated alias names: none; Magic number(s): none; File extension(s): none; Macintosh file type code(s): none<a href="#section-11.1-2.10" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-11.1-2.11">Person and email address to contact for further information: Meet Chauhan, meetsc04@gmail.com<a href="#section-11.1-2.11" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-11.1-2.12">Intended usage: COMMON<a href="#section-11.1-2.12" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-11.1-2.13">Restrictions on usage: none<a href="#section-11.1-2.13" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-11.1-2.14">Author: Meet Chauhan<a href="#section-11.1-2.14" class="pilcrow">¶</a>
+</li>
+          <li class="normal" id="section-11.1-2.15">Change controller: IETF<a href="#section-11.1-2.15" class="pilcrow">¶</a>
+</li>
+        </ul>
+<p id="section-11.1-3">and the subtype names <code>sync-baseline+json</code> (<a href="#sec-4-2" class="auto internal xref">Section 4.2</a>), <code>sync-result+json</code> (<a href="#sec-5-1" class="auto internal xref">Section 5.1</a>), <code>sync-splice+json</code> (<a href="#sec-6" class="auto internal xref">Section 6</a>), and <code>sync-changes+json</code> (<a href="#sec-7" class="auto internal xref">Section 7</a>).<a href="#section-11.1-3" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="sec-11-2">
+<section id="section-11.2">
+        <h3 id="name-http-field-names">
+<a href="#section-11.2" class="section-number selfRef">11.2. </a><a href="#name-http-field-names" class="section-name selfRef">HTTP Field Names</a>
+        </h3>
+<table class="center" id="table-4">
+          <caption><a href="#table-4" class="selfRef">Table 4</a></caption>
+<thead>
+            <tr>
+              <th class="text-left" rowspan="1" colspan="1">Field Name</th>
+              <th class="text-left" rowspan="1" colspan="1">Status</th>
+              <th class="text-left" rowspan="1" colspan="1">Structured Type</th>
+              <th class="text-left" rowspan="1" colspan="1">Reference</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">Sync-Consistent</td>
+              <td class="text-left" rowspan="1" colspan="1">permanent</td>
+              <td class="text-left" rowspan="1" colspan="1">Item</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <a href="#sec-4-7" class="auto internal xref">Section 4.7</a>
+</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">Sync-Delta-Complete</td>
+              <td class="text-left" rowspan="1" colspan="1">permanent</td>
+              <td class="text-left" rowspan="1" colspan="1">Item</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <a href="#sec-4-10" class="auto internal xref">Section 4.10</a>
+</td>
+            </tr>
+            <tr>
+              <td class="text-left" rowspan="1" colspan="1">Sync-Next</td>
+              <td class="text-left" rowspan="1" colspan="1">permanent</td>
+              <td class="text-left" rowspan="1" colspan="1">Item</td>
+              <td class="text-left" rowspan="1" colspan="1">
+                <a href="#sec-4-11" class="auto internal xref">Section 4.11</a>
+</td>
+            </tr>
+          </tbody>
+        </table>
+<p id="section-11.2-2">The body part fields of <a href="#sec-5-2" class="auto internal xref">Section 5.2</a> are not HTTP fields and are not registered.<a href="#section-11.2-2" class="pilcrow">¶</a></p>
+</section>
+</div>
+</section>
+</div>
+<div id="sec-12">
+<section id="section-12">
+      <h2 id="name-open-questions">
+<a href="#section-12" class="section-number selfRef">12. </a><a href="#name-open-questions" class="section-name selfRef">Open Questions</a>
+      </h2>
+<ol start="1" type="1" class="normal type-1" id="section-12-1">
+<li id="section-12-1.1">
+          <strong>Relationship to Braid.</strong> Should multi-resource catch-up be specified as an extension of Braid's versioning and update model, with SYNC's request as its multi-resource form?<a href="#section-12-1.1" class="pilcrow">¶</a>
+</li>
+        <li id="section-12-1.2">
+          <strong>Patch formats.</strong> Should the splice format give way to Braid's range patches <span>[<a href="#BRAID" class="cite xref">BRAID</a>]</span> once those are specified, or should both be registered?<a href="#section-12-1.2" class="pilcrow">¶</a>
+</li>
+        <li id="section-12-1.3">
+          <strong>Unrecognized baselines.</strong> Should the per-resource status align with the <code>432 (Version Not Found)</code> status of <span>[<a href="#BRAID-VERSIONS" class="cite xref">BRAID-VERSIONS</a>]</span>?<a href="#section-12-1.3" class="pilcrow">¶</a>
+</li>
+        <li id="section-12-1.4">
+          <strong>Caching of QUERY responses.</strong> Should this document define a canonical form of the request content to make caches' normalization more effective? Should it recommend a freshness lifetime for <code>303</code> responses to SYNC requests (<a href="#sec-4-9" class="auto internal xref">Section 4.9</a>), so that QUERY-aware caches also absorb the requests themselves?<a href="#section-12-1.4" class="pilcrow">¶</a>
+</li>
+        <li id="section-12-1.5">
+          <strong>Partial results.</strong> Is omission sufficient, or is a continuation token needed?<a href="#section-12-1.5" class="pilcrow">¶</a>
+</li>
+        <li id="section-12-1.6">
+          <strong>Merge types.</strong> Should a resource be able to declare a merge type <span>[<a href="#BRAID" class="cite xref">BRAID</a>]</span> that the server applies to concurrent changes in place of the rules of <a href="#sec-7-3" class="auto internal xref">Section 7.3</a>? Should the text alignment of <a href="#sec-7-3" class="auto internal xref">Section 7.3</a> be specified exactly, so that every server merges alike?<a href="#section-12-1.6" class="pilcrow">¶</a>
+</li>
+        <li id="section-12-1.7">
+          <strong>Watching.</strong> Server-Sent Events are widely supported; should a multipart stream, as in <span>[<a href="#EVENTS-QUERY" class="cite xref">EVENTS-QUERY</a>]</span>, also be defined?<a href="#section-12-1.7" class="pilcrow">¶</a>
+</li>
+        <li id="section-12-1.8">
+          <strong>Venue.</strong> HTTPAPI or HTTPBIS.<a href="#section-12-1.8" class="pilcrow">¶</a>
+</li>
+      </ol>
+</section>
+</div>
+<section id="section-13">
+      <h2 id="name-references">
+<a href="#section-13" class="section-number selfRef">13. </a><a href="#name-references" class="section-name selfRef">References</a>
+      </h2>
+<section id="section-13.1">
+        <h3 id="name-normative-references">
+<a href="#section-13.1" class="section-number selfRef">13.1. </a><a href="#name-normative-references" class="section-name selfRef">Normative References</a>
+        </h3>
+<dl class="references">
+<dt id="HTML">[HTML]</dt>
+        <dd>
+<span class="refAuthor">WHATWG</span>, <span class="refTitle">"HTML Living Standard"</span>, <span>&lt;<a href="https://html.spec.whatwg.org/multipage/server-sent-events.html">https://html.spec.whatwg.org/multipage/server-sent-events.html</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC2046">[RFC2046]</dt>
+        <dd>
+<span class="refAuthor">Freed, N.</span> and <span class="refAuthor">N. Borenstein</span>, <span class="refTitle">"Multipurpose Internet Mail Extensions (MIME) Part Two: Media Types"</span>, <span class="seriesInfo">RFC 2046</span>, <span class="seriesInfo">DOI 10.17487/RFC2046</span>, <time datetime="1996-11" class="refDate">November 1996</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc2046">https://www.rfc-editor.org/info/rfc2046</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC2119">[RFC2119]</dt>
+        <dd>
+<span class="refAuthor">Bradner, S.</span>, <span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <span class="seriesInfo">DOI 10.17487/RFC2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc2119">https://www.rfc-editor.org/info/rfc2119</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC3629">[RFC3629]</dt>
+        <dd>
+<span class="refAuthor">Yergeau, F.</span>, <span class="refTitle">"UTF-8, a transformation format of ISO 10646"</span>, <span class="seriesInfo">STD 63</span>, <span class="seriesInfo">RFC 3629</span>, <span class="seriesInfo">DOI 10.17487/RFC3629</span>, <time datetime="2003-11" class="refDate">November 2003</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc3629">https://www.rfc-editor.org/info/rfc3629</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC3986">[RFC3986]</dt>
+        <dd>
+<span class="refAuthor">Berners-Lee, T.</span>, <span class="refAuthor">Fielding, R.</span>, and <span class="refAuthor">L. Masinter</span>, <span class="refTitle">"Uniform Resource Identifier (URI): Generic Syntax"</span>, <span class="seriesInfo">STD 66</span>, <span class="seriesInfo">RFC 3986</span>, <span class="seriesInfo">DOI 10.17487/RFC3986</span>, <time datetime="2005-01" class="refDate">January 2005</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc3986">https://www.rfc-editor.org/info/rfc3986</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC4648">[RFC4648]</dt>
+        <dd>
+<span class="refAuthor">Josefsson, S.</span>, <span class="refTitle">"The Base16, Base32, and Base64 Data Encodings"</span>, <span class="seriesInfo">RFC 4648</span>, <span class="seriesInfo">DOI 10.17487/RFC4648</span>, <time datetime="2006-10" class="refDate">October 2006</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc4648">https://www.rfc-editor.org/info/rfc4648</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC4918">[RFC4918]</dt>
+        <dd>
+<span class="refAuthor">Dusseault, L., Ed.</span>, <span class="refTitle">"HTTP Extensions for Web Distributed Authoring and Versioning (WebDAV)"</span>, <span class="seriesInfo">RFC 4918</span>, <span class="seriesInfo">DOI 10.17487/RFC4918</span>, <time datetime="2007-06" class="refDate">June 2007</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc4918">https://www.rfc-editor.org/info/rfc4918</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC6838">[RFC6838]</dt>
+        <dd>
+<span class="refAuthor">Freed, N.</span>, <span class="refAuthor">Klensin, J.</span>, and <span class="refAuthor">T. Hansen</span>, <span class="refTitle">"Media Type Specifications and Registration Procedures"</span>, <span class="seriesInfo">BCP 13</span>, <span class="seriesInfo">RFC 6838</span>, <span class="seriesInfo">DOI 10.17487/RFC6838</span>, <time datetime="2013-01" class="refDate">January 2013</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc6838">https://www.rfc-editor.org/info/rfc6838</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC6839">[RFC6839]</dt>
+        <dd>
+<span class="refAuthor">Hansen, T.</span> and <span class="refAuthor">A. Melnikov</span>, <span class="refTitle">"Additional Media Type Structured Syntax Suffixes"</span>, <span class="seriesInfo">RFC 6839</span>, <span class="seriesInfo">DOI 10.17487/RFC6839</span>, <time datetime="2013-01" class="refDate">January 2013</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc6839">https://www.rfc-editor.org/info/rfc6839</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC6901">[RFC6901]</dt>
+        <dd>
+<span class="refAuthor">Bryan, P., Ed.</span>, <span class="refAuthor">Zyp, K.</span>, and <span class="refAuthor">M. Nottingham, Ed.</span>, <span class="refTitle">"JavaScript Object Notation (JSON) Pointer"</span>, <span class="seriesInfo">RFC 6901</span>, <span class="seriesInfo">DOI 10.17487/RFC6901</span>, <time datetime="2013-04" class="refDate">April 2013</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc6901">https://www.rfc-editor.org/info/rfc6901</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC6902">[RFC6902]</dt>
+        <dd>
+<span class="refAuthor">Bryan, P., Ed.</span> and <span class="refAuthor">M. Nottingham, Ed.</span>, <span class="refTitle">"JavaScript Object Notation (JSON) Patch"</span>, <span class="seriesInfo">RFC 6902</span>, <span class="seriesInfo">DOI 10.17487/RFC6902</span>, <time datetime="2013-04" class="refDate">April 2013</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc6902">https://www.rfc-editor.org/info/rfc6902</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC7396">[RFC7396]</dt>
+        <dd>
+<span class="refAuthor">Hoffman, P.</span> and <span class="refAuthor">J. Snell</span>, <span class="refTitle">"JSON Merge Patch"</span>, <span class="seriesInfo">RFC 7396</span>, <span class="seriesInfo">DOI 10.17487/RFC7396</span>, <time datetime="2014-10" class="refDate">October 2014</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc7396">https://www.rfc-editor.org/info/rfc7396</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC8174">[RFC8174]</dt>
+        <dd>
+<span class="refAuthor">Leiba, B.</span>, <span class="refTitle">"Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 8174</span>, <span class="seriesInfo">DOI 10.17487/RFC8174</span>, <time datetime="2017-05" class="refDate">May 2017</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc8174">https://www.rfc-editor.org/info/rfc8174</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC8259">[RFC8259]</dt>
+        <dd>
+<span class="refAuthor">Bray, T., Ed.</span>, <span class="refTitle">"The JavaScript Object Notation (JSON) Data Interchange Format"</span>, <span class="seriesInfo">STD 90</span>, <span class="seriesInfo">RFC 8259</span>, <span class="seriesInfo">DOI 10.17487/RFC8259</span>, <time datetime="2017-12" class="refDate">December 2017</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc8259">https://www.rfc-editor.org/info/rfc8259</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC9110">[RFC9110]</dt>
+        <dd>
+<span class="refAuthor">Fielding, R., Ed.</span>, <span class="refAuthor">Nottingham, M., Ed.</span>, and <span class="refAuthor">J. Reschke, Ed.</span>, <span class="refTitle">"HTTP Semantics"</span>, <span class="seriesInfo">STD 97</span>, <span class="seriesInfo">RFC 9110</span>, <span class="seriesInfo">DOI 10.17487/RFC9110</span>, <time datetime="2022-06" class="refDate">June 2022</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc9110">https://www.rfc-editor.org/info/rfc9110</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC9111">[RFC9111]</dt>
+        <dd>
+<span class="refAuthor">Fielding, R., Ed.</span>, <span class="refAuthor">Nottingham, M., Ed.</span>, and <span class="refAuthor">J. Reschke, Ed.</span>, <span class="refTitle">"HTTP Caching"</span>, <span class="seriesInfo">STD 98</span>, <span class="seriesInfo">RFC 9111</span>, <span class="seriesInfo">DOI 10.17487/RFC9111</span>, <time datetime="2022-06" class="refDate">June 2022</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc9111">https://www.rfc-editor.org/info/rfc9111</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC9457">[RFC9457]</dt>
+        <dd>
+<span class="refAuthor">Nottingham, M.</span>, <span class="refAuthor">Wilde, E.</span>, and <span class="refAuthor">S. Dalal</span>, <span class="refTitle">"Problem Details for HTTP APIs"</span>, <span class="seriesInfo">RFC 9457</span>, <span class="seriesInfo">DOI 10.17487/RFC9457</span>, <time datetime="2023-07" class="refDate">July 2023</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc9457">https://www.rfc-editor.org/info/rfc9457</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC9651">[RFC9651]</dt>
+        <dd>
+<span class="refAuthor">Nottingham, M.</span> and <span class="refAuthor">P. Kamp</span>, <span class="refTitle">"Structured Field Values for HTTP"</span>, <span class="seriesInfo">RFC 9651</span>, <span class="seriesInfo">DOI 10.17487/RFC9651</span>, <time datetime="2024-09" class="refDate">September 2024</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc9651">https://www.rfc-editor.org/info/rfc9651</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC10008">[RFC10008]</dt>
+      <dd>
+<span class="refAuthor">Reschke, J.</span>, <span class="refAuthor">Snell, J.M.</span>, and <span class="refAuthor">M. Bishop</span>, <span class="refTitle">"The HTTP QUERY Method"</span>, <span class="seriesInfo">RFC 10008</span>, <span class="seriesInfo">DOI 10.17487/RFC10008</span>, <time datetime="2026-06" class="refDate">June 2026</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc10008">https://www.rfc-editor.org/info/rfc10008</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+</dl>
+</section>
+<section id="section-13.2">
+        <h3 id="name-informative-references">
+<a href="#section-13.2" class="section-number selfRef">13.2. </a><a href="#name-informative-references" class="section-name selfRef">Informative References</a>
+        </h3>
+<dl class="references">
+<dt id="BRAID">[BRAID]</dt>
+        <dd>
+<span class="refAuthor">Toomim, M.</span>, <span class="refAuthor">Little, G.</span>, <span class="refAuthor">Walker, R.</span>, <span class="refAuthor">Bellomy, B.</span>, and <span class="refAuthor">J. Gentle</span>, <span class="refTitle">"Braid-HTTP: Synchronization for HTTP"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-toomim-httpbis-braid-http-04</span>, <time datetime="2023" class="refDate">2023</time>, <span>&lt;<a href="https://datatracker.ietf.org/doc/html/draft-toomim-httpbis-braid-http-04">https://datatracker.ietf.org/doc/html/draft-toomim-httpbis-braid-http-04</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="BRAID-MUX">[BRAID-MUX]</dt>
+        <dd>
+<span class="refAuthor">Braid project</span>, <span class="refTitle">"Multiplexing"</span>, <span>&lt;<a href="https://braid.org/protocol/multiplexing">https://braid.org/protocol/multiplexing</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="BRAID-VERSIONS">[BRAID-VERSIONS]</dt>
+        <dd>
+<span class="refAuthor">Toomim, M.</span>, <span class="refTitle">"HTTP Resource Versioning"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-toomim-httpbis-versions-04</span>, <time datetime="2024" class="refDate">2024</time>, <span>&lt;<a href="https://datatracker.ietf.org/doc/html/draft-toomim-httpbis-versions-04">https://datatracker.ietf.org/doc/html/draft-toomim-httpbis-versions-04</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="EVENTS-QUERY">[EVENTS-QUERY]</dt>
+        <dd>
+<span class="refAuthor">Gupta, R.</span>, <span class="refTitle">"HTTP Events Query"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-gupta-httpapi-events-query-03</span>, <time datetime="2024" class="refDate">2024</time>, <span>&lt;<a href="https://datatracker.ietf.org/doc/html/draft-gupta-httpapi-events-query-03">https://datatracker.ietf.org/doc/html/draft-gupta-httpapi-events-query-03</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="FETCH">[FETCH]</dt>
+        <dd>
+<span class="refAuthor">WHATWG</span>, <span class="refTitle">"Fetch Standard"</span>, <span>&lt;<a href="https://fetch.spec.whatwg.org/">https://fetch.spec.whatwg.org/</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="IDEMPOTENCY">[IDEMPOTENCY]</dt>
+        <dd>
+<span class="refAuthor">Jena, J.</span> and <span class="refAuthor">S. Dalal</span>, <span class="refTitle">"The Idempotency-Key HTTP Header Field"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-ietf-httpapi-idempotency-key-header</span>, <time datetime="2025" class="refDate">2025</time>, <span>&lt;<a href="https://datatracker.ietf.org/doc/html/draft-ietf-httpapi-idempotency-key-header">https://datatracker.ietf.org/doc/html/draft-ietf-httpapi-idempotency-key-header</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="MERCURE">[MERCURE]</dt>
+        <dd>
+<span class="refAuthor">Dunglas, K.</span>, <span class="refTitle">"The Mercure Protocol"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft, draft-dunglas-mercure-08</span>, <time datetime="2024" class="refDate">2024</time>, <span>&lt;<a href="https://datatracker.ietf.org/doc/html/draft-dunglas-mercure-08">https://datatracker.ietf.org/doc/html/draft-dunglas-mercure-08</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC3229">[RFC3229]</dt>
+        <dd>
+<span class="refAuthor">Mogul, J.</span>, <span class="refAuthor">Krishnamurthy, B.</span>, <span class="refAuthor">Douglis, F.</span>, <span class="refAuthor">Feldmann, A.</span>, <span class="refAuthor">Goland, Y.</span>, <span class="refAuthor">van Hoff, A.</span>, and <span class="refAuthor">D. Hellerstein</span>, <span class="refTitle">"Delta encoding in HTTP"</span>, <span class="seriesInfo">RFC 3229</span>, <span class="seriesInfo">DOI 10.17487/RFC3229</span>, <time datetime="2002-01" class="refDate">January 2002</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc3229">https://www.rfc-editor.org/info/rfc3229</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC6578">[RFC6578]</dt>
+        <dd>
+<span class="refAuthor">Daboo, C.</span> and <span class="refAuthor">A. Quillaud</span>, <span class="refTitle">"Collection Synchronization for Web Distributed Authoring and Versioning (WebDAV)"</span>, <span class="seriesInfo">RFC 6578</span>, <span class="seriesInfo">DOI 10.17487/RFC6578</span>, <time datetime="2012-03" class="refDate">March 2012</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc6578">https://www.rfc-editor.org/info/rfc6578</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+<dt id="RFC8620">[RFC8620]</dt>
+      <dd>
+<span class="refAuthor">Jenkins, N.</span> and <span class="refAuthor">C. Newman</span>, <span class="refTitle">"The JSON Meta Application Protocol (JMAP)"</span>, <span class="seriesInfo">RFC 8620</span>, <span class="seriesInfo">DOI 10.17487/RFC8620</span>, <time datetime="2019-07" class="refDate">July 2019</time>, <span>&lt;<a href="https://www.rfc-editor.org/info/rfc8620">https://www.rfc-editor.org/info/rfc8620</a>&gt;</span>. </dd>
+<dd class="break"></dd>
+</dl>
+</section>
+</section>
+<div id="app-a">
+<section id="appendix-A">
+      <h2 id="name-why-not-a-new-method">
+<a href="#appendix-A" class="section-number selfRef">Appendix A. </a><a href="#name-why-not-a-new-method" class="section-name selfRef">Why Not a New Method</a>
+      </h2>
+<p id="appendix-A-1">The proposal posted on 2026-10-05 defined a new method, SYNC. Discussion on the HTTP working group list asked how it differed from QUERY. It does not differ in any way that matters: a safe, idempotent request whose content describes what to return is what QUERY provides, together with defined caching, conditional request, and result-URI semantics. A new method would also be rejected by intermediaries and HTTP parsers that do not know it. This document therefore defines a query format. The reference implementation retains an experimental <code>SYNC</code> method carrying the same content, for comparison only; this document does not request its registration.<a href="#appendix-A-1" class="pilcrow">¶</a></p>
+</section>
+</div>
+<div id="app-b">
+<section id="appendix-B">
+      <h2 id="name-changes-from-the-2026-10-05">
+<a href="#appendix-B" class="section-number selfRef">Appendix B. </a><a href="#name-changes-from-the-2026-10-05" class="section-name selfRef">Changes from the 2026-10-05 Proposal</a>
+      </h2>
+<ul class="normal">
+<li class="normal" id="appendix-B-1.1">Carried by QUERY <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span> instead of a new method; <code>POST</code> fallback.<a href="#appendix-B-1.1" class="pilcrow">¶</a>
+</li>
+        <li class="normal" id="appendix-B-1.2">Per-resource results instead of a single status.<a href="#appendix-B-1.2" class="pilcrow">¶</a>
+</li>
+        <li class="normal" id="appendix-B-1.3">Representations of any media type; the splice patch format; a multipart result format.<a href="#appendix-B-1.3" class="pilcrow">¶</a>
+</li>
+        <li class="normal" id="appendix-B-1.4">Versions are sets of identifiers, compatible with <span>[<a href="#BRAID-VERSIONS" class="cite xref">BRAID-VERSIONS</a>]</span>; "version vector" withdrawn.<a href="#appendix-B-1.4" class="pilcrow">¶</a>
+</li>
+        <li class="normal" id="appendix-B-1.5">Consistent snapshots (<a href="#sec-4-7" class="auto internal xref">Section 4.7</a>).<a href="#appendix-B-1.5" class="pilcrow">¶</a>
+</li>
+        <li class="normal" id="appendix-B-1.6">Links to immutable, cacheable updates (<a href="#sec-4-8" class="auto internal xref">Section 4.8</a>).<a href="#appendix-B-1.6" class="pilcrow">¶</a>
+</li>
+        <li class="normal" id="appendix-B-1.7">Shared results through <code>303 (See Other)</code> (<a href="#sec-4-9" class="auto internal xref">Section 4.9</a>).<a href="#appendix-B-1.7" class="pilcrow">¶</a>
+</li>
+        <li class="normal" id="appendix-B-1.8">Next URIs (<a href="#sec-4-11" class="auto internal xref">Section 4.11</a>) and watching (<a href="#sec-4-12" class="auto internal xref">Section 4.12</a>).<a href="#appendix-B-1.8" class="pilcrow">¶</a>
+</li>
+        <li class="normal" id="appendix-B-1.9">The smallest patch among the accepted formats (<a href="#sec-4-5" class="auto internal xref">Section 4.5</a>).<a href="#appendix-B-1.9" class="pilcrow">¶</a>
+</li>
+        <li class="normal" id="appendix-B-1.10">Atomic changes to several resources, with merging of concurrent changes (<a href="#sec-7" class="auto internal xref">Section 7</a>): <code>"merge": true</code> for changes to different parts, <code>"merge": "always"</code> for every concurrent change.<a href="#appendix-B-1.10" class="pilcrow">¶</a>
+</li>
+        <li class="normal" id="appendix-B-1.11">
+          <code>peer</code>, so that a client's own changes are not streamed back to it (<a href="#sec-4-12" class="auto internal xref">Section 4.12</a>).<a href="#appendix-B-1.11" class="pilcrow">¶</a>
+</li>
+        <li class="normal" id="appendix-B-1.12">Collections (<a href="#sec-4-13" class="auto internal xref">Section 4.13</a>): members a client does not know by name come with the collection, in one request, and watches follow membership; a collection that names its members' versions is one baseline for all of them.<a href="#appendix-B-1.12" class="pilcrow">¶</a>
+</li>
+        <li class="normal" id="appendix-B-1.13">History (<a href="#sec-4-14" class="auto internal xref">Section 4.14</a>), compact results (<a href="#sec-5-1" class="auto internal xref">Section 5.1</a>), and the omission of unchanged results (<code>unchanged</code>).<a href="#appendix-B-1.13" class="pilcrow">¶</a>
+</li>
+        <li class="normal" id="appendix-B-1.14">Scope, resource names, and per-resource authorization defined.<a href="#appendix-B-1.14" class="pilcrow">¶</a>
+</li>
+        <li class="normal" id="appendix-B-1.15">Interaction with caching, conditional and range requests, and result URIs defined.<a href="#appendix-B-1.15" class="pilcrow">¶</a>
+</li>
+        <li class="normal" id="appendix-B-1.16">Errors as problem details, aligned with Section 2.1 of <span>[<a href="#RFC10008" class="cite xref">RFC10008</a>]</span>.<a href="#appendix-B-1.16" class="pilcrow">¶</a>
+</li>
+        <li class="normal" id="appendix-B-1.17">
+          <code>Sync-Delta-Complete</code> and <code>Sync-Consistent</code> are Structured Field Booleans.<a href="#appendix-B-1.17" class="pilcrow">¶</a>
+</li>
+      </ul>
+</section>
+</div>
+<div id="authors-addresses">
+<section id="appendix-C">
+      <h2 id="name-authors-address">
+<a href="#name-authors-address" class="section-name selfRef">Author's Address</a>
+      </h2>
+<address class="vcard">
+        <div dir="auto" class="left"><span class="fn nameRole">Meet Chauhan</span></div>
+<div class="email">
+<span>Email:</span>
+<a href="mailto:meetsc04@gmail.com" class="email">meetsc04@gmail.com</a>
+</div>
+</address>
+</section>
+</div>
+<script>const toc = document.getElementById("toc");
+toc.querySelector("h2").addEventListener("click", e => {
+  toc.classList.toggle("active");
+});
+toc.querySelector("nav").addEventListener("click", e => {
+  toc.classList.remove("active");
+});
+</script>
+</body>
+</html>

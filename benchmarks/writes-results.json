@@ -5,7 +5,7 @@
   "transfers": [
     {
       "label": "HTTP: two PUTs with If-Match, undo on failure",
-      "perSecond": 22.111980894884102,
+      "perSecond": 22.850253396062726,
       "retries": 184,
       "undos": 120,
       "total": 20000,
@@ -15,19 +15,19 @@
     },
     {
       "label": "SYNC: one atomic write of both accounts",
-      "perSecond": 41.46087818908005,
+      "perSecond": 41.60258388389937,
       "retries": 157,
       "undos": 0,
       "total": 20000,
-      "reads": 490,
+      "reads": 493,
       "torn": 0,
-      "bytes": 1226492
+      "bytes": 1134915
     }
   ],
   "edits": [
     {
       "label": "HTTP: PUT the whole document with If-Match, retry on 412",
-      "perSecond": 10.768768592321042,
+      "perSecond": 11.06654263398561,
       "retries": 900,
       "lost": 0,
       "acknowledged": 200,
@@ -35,19 +35,27 @@
     },
     {
       "label": "HTTP: PUT the whole document, last writer wins",
-      "perSecond": 109.08607455475536,
+      "perSecond": 112.36102608931759,
       "retries": 0,
       "lost": 180,
       "acknowledged": 200,
       "bytes": 1054272
     },
     {
-      "label": "SYNC: splice from the version held, merged by the server",
-      "perSecond": 148.69338940446073,
+      "label": "SYNC: splice from the version held, merged by the server (\"merge\": true)",
+      "perSecond": 148.8440583997492,
       "retries": 1,
       "lost": 0,
       "acknowledged": 200,
-      "bytes": 231742
+      "bytes": 195639
+    },
+    {
+      "label": "SYNC: splice from the version held, \"merge\": \"always\" (never retried)",
+      "perSecond": 154.01619862904846,
+      "retries": 0,
+      "lost": 0,
+      "acknowledged": 200,
+      "bytes": 190797
     }
   ]
 }

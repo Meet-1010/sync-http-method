@@ -15,6 +15,10 @@
 //   inside a range the other replaces. Insertions at the same position are both
 //   kept: the server's first.
 //
+// For splices, "the server's change" is the edits that made each version since B,
+// followed one version at a time (see "Edits along the versions"). With merge:
+// "always" nothing conflicts (see "Merging everything").
+//
 // Every function returns { data } (the merged representation's data) or
 // { conflict: reason }.
 
@@ -24,7 +28,7 @@ const {
   JSON_PATCH, MERGE_PATCH, SPLICE, isJsonType, isTextType,
   editTextSplices, editByteSplices, representationBytes,
 } = require('../../shared/formats');
-const { applyMergePatch, applySplice } = require('../../client/src/apply');
+const { applyMergePatch } = require('../../client/src/apply');
 const { utf8Decode } = require('../../shared/media');
 
 // ── JSON ──────────────────────────────────────────────────────────────────────
