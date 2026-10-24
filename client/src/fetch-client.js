@@ -1,6 +1,6 @@
 'use strict';
 
-const { applyResult, JSON_PATCH, MERGE_PATCH } = require('./apply');
+const { applyResult, sameVersion, JSON_PATCH, MERGE_PATCH } = require('./apply');
 const { parseMultipartResults, parseSfStrings } = require('./multipart');
 const { SPLICE, decodeRepresentation, utf8Decode, base64Encode, base64Decode } = require('../../shared/media');
 
@@ -67,7 +67,7 @@ async function resolveLinks(results, baseUrl, fetchImpl, headers, signal) {
 //            Sync-Consistent response field).
 async function syncFetch(url, baselines, {
   fetch: fetchImpl = globalThis.fetch, transport = 'auto', result = 'json',
-  accept, recover, consistent, links, redirect, next, expand, headers, signal,
+  accept, recover, consistent, links, redirect, next, expand, unchanged, headers, signal,
 } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('No fetch implementation available; pass { fetch }');
   if (!ACCEPT[result]) throw new Error(`Unknown result format ${result}`);
@@ -80,6 +80,7 @@ async function syncFetch(url, baselines, {
   if (redirect) payload.redirect = true;
   if (next) payload.next = true;
   if (expand?.length) payload.expand = expand;
+  if (unchanged === false) payload.unchanged = false;
   const body = JSON.stringify(payload);
   const { redirect: _, ...direct } = payload;
 
@@ -189,7 +190,8 @@ const decodeValue = e => (e.encoding === 'base64' ? base64Decode(e.value) : e.va
 class SyncClient {
   constructor(url, options = {}) {
     this.url = url;
-    this.options = { accept: [MERGE_PATCH, JSON_PATCH, SPLICE], ...options };
+    // A resource without a result is unchanged: the client does not need a 304 for it.
+    this.options = { accept: [MERGE_PATCH, JSON_PATCH, SPLICE], unchanged: false, ...options };
     this.entries = new Map(); // resource -> { version, type, value }
     this.nextUri = null; // { uri, key }: see sync()
     // Sent with watches and writes, so the server does not stream this client's own
@@ -324,6 +326,7 @@ class SyncClient {
     if (consistent) payload.consistent = true;
     if (links) payload.links = true;
     if (expand?.length) payload.expand = expand;
+    if (this.options.unchanged === false) payload.unchanged = false;
     const init = method => ({
       method,
       headers: { 'Content-Type': SYNC_TYPE, Accept: `text/event-stream, ${RESULT_TYPE};q=0.5`, ...headers },
@@ -513,6 +516,20 @@ class SyncClient {
     return out;
   }
 
+  // Members held at exactly the version their collection (an object naming versions) names.
+  impliedMembers(expand) {
+    const out = new Set();
+    for (const c of expand || []) {
+      const value = this.entries.get(c)?.value;
+      if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+      for (const m of membersOf(value)) {
+        const held = this.entries.get(m);
+        if (held && sameVersion(held.version, value[m])) out.add(m);
+      }
+    }
+    return out;
+  }
+
   // Drops the members that left the expanded collections (unless asked for by name).
   dropFormerMembers(before, expand, keep, removed) {
     const now = this.heldMembers(expand);
@@ -526,7 +543,10 @@ class SyncClient {
     // With expand, the members of those collections it holds are asked for too, so
     // that they are kept current; members it lacks the server sends (Section 4.13).
     const before = this.heldMembers(expand);
-    const list = [...new Set([...requested, ...before])];
+    // Members held at the version their collection names need not be listed: the
+    // server takes that version from the client's version of the collection.
+    const implied = this.impliedMembers(expand);
+    const list = [...new Set([...requested, ...[...before].filter(m => !implied.has(m))])];
     const changed = [];
     const removed = [];
 
@@ -597,7 +617,8 @@ class SyncClient {
     }
     if (uri && !retry.length && complete) {
       // Every result applied: this client now holds exactly the versions the next URI names.
-      const after = [...new Set([...requested, ...this.heldMembers(expand)])];
+      const nowImplied = this.impliedMembers(expand);
+      const after = [...new Set([...requested, ...[...this.heldMembers(expand)].filter(m => !nowImplied.has(m))])];
       this.nextUri = { uri, key: this.stateKey(after, consistent, expand) };
     }
 

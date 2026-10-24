@@ -54,6 +54,8 @@ export interface SyncFetchOptions {
    * (a collection is a JSON array of resource names, or an object whose member names are resource names).
    */
   expand?: string[];
+  /** false: no results for resources that did not change (SyncClient's default); a resource without a result is unchanged. */
+  unchanged?: boolean;
   headers?: Record<string, string>;
   signal?: AbortSignal;
 }

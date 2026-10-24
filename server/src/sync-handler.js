@@ -81,6 +81,11 @@ function parseBaselineHeader(value) {
   return Object.keys(out).length ? out : null;
 }
 
+// The results to send: with "unchanged": false, none for resources that did not
+// change for the client (current, or still absent).
+const changedFor = ({ plan }) => plan.status !== 304 && !(plan.status === 404 && !plan.held);
+const reported = (planned, request) => (request.unchanged === false ? planned.filter(changedFor) : planned);
+
 // Encodes results in the negotiated format, with the fields every result response carries.
 function resultResponse(results, resultType, consistentField, complete = true) {
   const headers = { 'Sync-Delta-Complete': complete ? '?1' : '?0' };
@@ -98,6 +103,7 @@ function resultResponse(results, resultType, consistentField, complete = true) {
 function sharedPayload(planned, resultType, request, accept, consistentField, complete = true) {
   return {
     ...(request.expand ? { e: request.expand } : {}),
+    ...(request.unchanged === false ? { u: 0 } : {}),
     ...(complete ? {} : { i: 0 }),
     m: resultType === JSON_RESULT ? 'j' : 'm',
     a: accept || null,
@@ -105,7 +111,7 @@ function sharedPayload(planned, resultType, request, accept, consistentField, co
     l: request.links === true,
     c: consistentField,
     x: request.next === true,
-    q: planned.map(({ resource, plan }) => [resource, plan.status, plan.from ?? null, plan.to ?? null, plan.baseline ?? null]),
+    q: planned.map(({ resource, plan }) => [resource, plan.status, plan.held ? 1 : plan.from ?? null, plan.to ?? null, plan.baseline ?? null]),
   };
 }
 
@@ -113,6 +119,7 @@ const plansOf = payload => payload.q.map(([resource, status, from, to, baseline]
   const plan = { status };
   if (status === 200 || status === 304) plan.to = to;
   if (status === 200) plan.from = from;
+  if (status === 404 && from === 1) plan.held = true;
   if (baseline) plan.baseline = baseline;
   return { resource, plan };
 });
@@ -124,6 +131,7 @@ const resultTypeOf = payload => (payload.m === 'j' ? JSON_RESULT : MULTIPART);
 function nextPayload(planned, resultType, request, accept) {
   return {
     ...(request.expand ? { e: request.expand } : {}),
+    ...(request.unchanged === false ? { u: 0 } : {}),
     m: resultType === JSON_RESULT ? 'j' : 'm',
     a: accept || null,
     rc: request.recover !== false,
@@ -142,6 +150,7 @@ const requestOf = payload => ({
   links: payload.l,
   next: true,
   ...(payload.e ? { expand: payload.e } : {}),
+  ...(payload.u === 0 ? { unchanged: false } : {}),
 });
 
 // The Sync-Next field for these results, or nothing when the URI would be too long.
@@ -186,7 +195,7 @@ function parseRequest(bodyStr, headers) {
   if (accept !== undefined && (!Array.isArray(accept) || !accept.every(a => typeof a === 'string'))) {
     return { error: problem(422, 'accept must be an array of media types') };
   }
-  for (const flag of ['recover', 'consistent', 'links', 'redirect', 'next', 'watch']) {
+  for (const flag of ['recover', 'consistent', 'links', 'redirect', 'next', 'watch', 'unchanged']) {
     if (request[flag] !== undefined && typeof request[flag] !== 'boolean') return { error: problem(422, `${flag} must be a boolean`) };
   }
   if (request.peer !== undefined && !isPeer(request.peer)) return { error: problem(422, 'peer must be 1 to 128 printable ASCII characters, without spaces') };
@@ -230,7 +239,7 @@ async function respond(request, resultType, { store, context, links }) {
     if (location.length <= links.shared.maxUriLength) return { status: 303, headers: { Location: location }, body: null };
   }
 
-  const results = materializeAll(planned, { store, accept, links: request.links === true && links ? links : null });
+  const results = materializeAll(reported(planned, request), { store, accept, links: request.links === true && links ? links : null });
   const response = resultResponse(results, resultType, consistentField, complete);
   Object.assign(response.headers, next);
   return response;
@@ -312,6 +321,6 @@ async function processSync(socket, bodyStr, headers = {}, keepAlive = false, sto
 }
 
 module.exports = {
-  processSync, resolveSync, resolveRequest, parseRequest, respond, resultResponse, plansOf, resultTypeOf, requestOf, nextField, nextPayload, sharedPayload, finalize, gzipTag, acceptsGzip, problem, sendProblem, parseBaselineHeader, isResourceName,
+  processSync, resolveSync, resolveRequest, parseRequest, respond, reported, changedFor, resultResponse, plansOf, resultTypeOf, requestOf, nextField, nextPayload, sharedPayload, finalize, gzipTag, acceptsGzip, problem, sendProblem, parseBaselineHeader, isResourceName,
   MAX_BODY_BYTES, MAX_HEADER_BYTES, GZIP_MIN_BYTES, STATUS_TEXT,
 };

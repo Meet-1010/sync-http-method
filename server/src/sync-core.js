@@ -88,7 +88,8 @@ function checked(rep, method) {
 
 async function planOne(view, resource, baseline, { recover, context }) {
   const current = checked(await view.getCurrent(resource, context), 'getCurrent');
-  if (!current) return { plan: { status: 404 } };
+  // `held`: the client had a version, so the 404 is a change for it.
+  if (!current) return { plan: baseline === null ? { status: 404 } : { status: 404, held: true } };
   const to = canonical(current.version);
   if (baseline !== null && sameVersion(baseline, current.version)) return { plan: { status: 304, to }, current };
 
@@ -154,6 +155,11 @@ function membersOf(rep, isName) {
   const names = Array.isArray(data) ? data : data && typeof data === 'object' ? Object.keys(data) : [];
   return names.filter(n => typeof n === 'string' && isName(n));
 }
+// The version an object-form collection names for a member (undefined if none).
+membersOf.version = (rep, member) => {
+  const data = rep && rep.data;
+  return data && typeof data === 'object' && !Array.isArray(data) && isVersion(data[member]) ? data[member] : undefined;
+};
 
 // Plans every baseline independently. A stale or missing resource affects only
 // its own entry, never the rest of the request. With consistent: true and a store
@@ -177,19 +183,41 @@ async function planResults(baselines, { recover = true, store = defaultStore, co
   if (expand && expand.length) {
     // `held`: names the client already has from earlier results (a watch).
     const requested = new Set([...entries.map(([r]) => r), ...(held || [])]);
-    const added = new Set();
+    const added = new Map(); // member -> the version the client has, or null
+    const naming = new Map(); // member -> the version the current collection names for it
     for (const p of planned) {
       if (!expand.includes(p.resource) || p.plan.status === 409) continue;
       const members = membersOf(p.current, isName);
       memberships.set(p.resource, members);
-      // At its version of the collection, the client already had those members.
-      const had = new Set(p.plan.status === 304 ? members : p.base ? membersOf(p.base, isName) : []);
-      for (const m of members) if (!requested.has(m) && !had.has(m)) added.add(m);
+      if (p.plan.status === 304) continue; // the client has the members of this version
+      // At its version of the collection, the client already had those members: at
+      // the versions the collection names for them, if it names versions.
+      const had = p.base ? p.base.data : null;
+      const hadNames = new Set(p.base ? membersOf(p.base, isName) : []);
+      for (const m of members) {
+        if (requested.has(m) || added.has(m)) continue;
+        if (!hadNames.has(m)) { added.set(m, null); continue; }
+        const v = !Array.isArray(had) && had[m];
+        const now = membersOf.version(p.current, m);
+        if (isVersion(v) && !sameVersion(v, now)) { added.set(m, v); naming.set(m, now); }
+      }
     }
-    let names = [...added];
+    let names = [...added.keys()];
     if (planned.length + names.length > MAX_RESULTS) { complete = false; names = names.slice(0, Math.max(0, MAX_RESULTS - planned.length)); }
-    const more = await Promise.all(names.map(r => planOne(view, r, null, { recover, context })));
-    names.forEach((resource, i) => { if (more[i].plan.status !== 404) planned.push({ resource, member: true, ...more[i] }); });
+    // A value that the store does not have as a version of the member is either a
+    // version no longer kept, when the collection names the member's current version
+    // (then the client gets the member in full), or not a version at all (then the
+    // client is taken to have the member).
+    const more = await Promise.all(names.map(async r => {
+      const v = added.get(r);
+      const first = await planOne(view, r, v, { recover: v === null && recover, context });
+      if (first.plan.status !== 409 || v === null) return first;
+      const full = await planOne(view, r, null, { recover, context });
+      return full.plan.status === 200 && recover && sameVersion(full.plan.to, naming.get(r)) ? { ...full, plan: { ...full.plan, baseline: 'unrecognized' } } : first;
+    }));
+    names.forEach((resource, i) => {
+      if (more[i].plan.status === 200) planned.push({ resource, member: true, ...more[i] });
+    });
   }
   return {
     planned,

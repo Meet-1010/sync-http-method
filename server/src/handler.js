@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const {
   parseRequest, resolveRequest, respond, finalize, problem, resultResponse, plansOf, resultTypeOf, requestOf, nextField, sharedPayload,
-  gzipTag, acceptsGzip, MAX_BODY_BYTES, GZIP_MIN_BYTES,
+  gzipTag, acceptsGzip, reported, changedFor, MAX_BODY_BYTES, GZIP_MIN_BYTES,
 } = require('./sync-handler');
 const { resolveLink, resolvePlanned, planResults, materializeAll } = require('./sync-core');
 const { acceptsExactly, encodeJson, JSON_RESULT } = require('./encode');
@@ -307,8 +307,10 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
     // are added, in full, and the watch follows the new membership (sendEvent).
     const expand = w.expand && w.expand.filter(c => subset.includes(c));
     const { planned, memberships } = await planResults(baselines, { recover: request.recover !== false, consistent: w.consistent, store, context: w.context, expand, held: w.watched, isName: isResourceName });
-    const changed = everything ? planned : planned.filter(({ resource, plan }) => plan.status !== 304 && !(plan.status === 404 && held.get(resource) === null));
-    if (!changed.length) return null;
+    // The first event confirms every resource (with "unchanged": false, only those
+    // that changed, and it is sent even when none did); later events carry changes.
+    const changed = everything ? reported(planned, request) : planned.filter(({ resource, plan }) => plan.status !== 304 && !(plan.status === 404 && held.get(resource) === null));
+    if (!changed.length && !everything) return null;
     // An event's content is determined by the versions it connects and the options,
     // so one encoding serves every watcher that receives it.
     const asLink = !!w.eventLinks && shared;
@@ -454,10 +456,10 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
 
   async function sharedResults(payload, context) {
     const planned = plansOf(payload);
-    const results = await resolvePlanned(planned, { store, context, accept: payload.a || undefined, links: payload.l ? lc : null });
+    const results = await resolvePlanned(payload.u === 0 ? planned.filter(changedFor) : planned, { store, context, accept: payload.a || undefined, links: payload.l ? lc : null });
     if (!results) return null;
     const response = resultResponse(results, resultTypeOf(payload), payload.c, payload.i !== 0);
-    const request = { recover: payload.rc, links: payload.l, consistent: payload.c !== '', next: payload.x, ...(payload.e ? { expand: payload.e } : {}) };
+    const request = { recover: payload.rc, links: payload.l, consistent: payload.c !== '', next: payload.x, ...(payload.e ? { expand: payload.e } : {}), ...(payload.u === 0 ? { unchanged: false } : {}) };
     Object.assign(response.headers, nextField(planned, resultTypeOf(payload), request, payload.a || undefined, lc));
     return response;
   }

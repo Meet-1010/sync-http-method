@@ -1551,6 +1551,75 @@ describe('Collections (expand)', () => {
     expect((await query(srv.url, { baselines: { '/todos/': 'c2' }, expand: ['/todos/'] })).status).toBe(204);
   });
 
+  test('With "unchanged": false, unchanged resources have no result; next URIs, shared results and watches keep that', async () => {
+    store.addVersion('/todos/2', 'b2', item('two', { done: true }));
+    const r = await query(srv.url, { baselines: { '/todos/': 'c1', '/todos/1': 'a1', '/todos/2': 'b1', '/nope': null }, unchanged: false, next: true });
+    // A resource still absent is unchanged for a client that held none; one it held that is gone is not.
+    expect(Object.keys(json(r).results)).toEqual(['/todos/2']);
+    const gone = json(await query(srv.url, { baselines: { '/todos/1': 'a1', '/was': 'w1' }, unchanged: false }));
+    expect(gone.results).toEqual({ '/was': { status: 404 } });
+    // The next URI stands for the same request: still no results for what did not change.
+    store.addVersion('/todos/1', 'a2', item('one, edited'));
+    const next = parseSfStrings(r.headers.get('sync-next'))[0];
+    expect(Object.keys((await (await fetch(new URL(next, srv.base))).json()).results)).toEqual(['/todos/1']);
+    const res = await fetch(srv.url, { method: 'QUERY', redirect: 'manual', headers: { 'Content-Type': 'application/sync-baseline+json' }, body: JSON.stringify({ baselines: { '/todos/': 'c1', '/todos/1': 'a1' }, unchanged: false, redirect: true }) });
+    expect(Object.keys((await (await fetch(new URL(res.headers.get('location'), srv.base))).json()).results)).toEqual(['/todos/1']);
+    // Nothing changed at all: 204, as without it.
+    expect((await query(srv.url, { baselines: { '/todos/': 'c1' }, unchanged: false })).status).toBe(204);
+    expect((await query(srv.url, { baselines: { '/todos/': 'c1' }, unchanged: 'no' })).status).toBe(422);
+    // A watch's first event confirms only what changed, and is sent even when that is nothing.
+    const w = await rawWatch({ baselines: { '/todos/': 'c1', '/todos/1': 'a1' }, unchanged: false });
+    const q = await rawWatch({ baselines: { '/todos/': 'c1' }, unchanged: false });
+    await tick();
+    expect(Object.keys(w.events[0])).toEqual(['/todos/1']);
+    expect(q.events).toEqual([{}]);
+    await w.close();
+    await q.close();
+  });
+
+  test('A collection that names its members\' versions is one baseline for all of them', async () => {
+    const s = createMemoryStore({ maxVersions: 3 });
+    const p = await serve(s);
+    try {
+      s.addVersion('/todos/1', 'a1', item('one'));
+      s.addVersion('/todos/2', 'b1', item('two'));
+      s.addVersion('/todos/', 'c1', { '/todos/1': 'a1', '/todos/2': 'b1' });
+      // The store keeps the collection naming the current version of each member.
+      s.commit([{ resource: '/todos/2', version: 'b2', data: item('two', { done: true }) }, { resource: '/todos/', version: 'c2', data: { '/todos/1': 'a1', '/todos/2': 'b2' } }]);
+      const { results } = json(await query(p.url, { baselines: { '/todos/': 'c1' }, expand: ['/todos/'], unchanged: false }));
+      expect(Object.keys(results).sort()).toEqual(['/todos/', '/todos/2']);
+      expect(results['/todos/2']).toMatchObject({ status: 200, from: 'b1', to: 'b2', format: expect.any(String) });
+      // A version no longer kept: the member comes in full.
+      // (The collection keeps c1; the member's b1 and b2 are no longer kept.)
+      for (const v of ['b3', 'b4']) s.addVersion('/todos/2', v, item(v));
+      s.commit([{ resource: '/todos/2', version: 'b5', data: item('b5') }, { resource: '/todos/', version: 'c3', data: { '/todos/1': 'a1', '/todos/2': 'b5' } }]);
+      expect(s.getVersion('/todos/', 'c1')).not.toBeNull();
+      const old = json(await query(p.url, { baselines: { '/todos/': 'c1' }, expand: ['/todos/'], unchanged: false }));
+      expect(old.results['/todos/2']).toMatchObject({ status: 200, from: null, to: 'b5', baseline: 'unrecognized' });
+      expect(old.results).not.toHaveProperty('/todos/1');
+    } finally { await p.close(); }
+  });
+
+  test('Values of an object collection that are not versions of the members are not taken for baselines', async () => {
+    store.addVersion('/titles', 't1', { '/todos/1': 'one', '/todos/2': 'two' });
+    store.addVersion('/titles', 't2', { '/todos/1': 'one!', '/todos/2': 'two' });
+    const { results } = json(await query(srv.url, { baselines: { '/titles': 't1' }, expand: ['/titles'], unchanged: false }));
+    expect(Object.keys(results)).toEqual(['/titles']);
+  });
+
+  test('client.sync with a collection that names versions sends only the collection, and stays current', async () => {
+    store.addVersion('/v/', 'c1', { '/todos/1': 'a1', '/todos/2': 'b1' });
+    const bodies = [];
+    const client = createSyncClient(srv.url, { fetch: (u, init) => { if (init?.body) bodies.push(JSON.parse(init.body)); return fetch(u, init); } });
+    await client.sync(['/v/'], { expand: ['/v/'] });
+    expect(client.get('/todos/2')).toEqual(item('two'));
+    store.commit([{ resource: '/todos/2', version: 'b2', data: item('two', { done: true }) }, { resource: '/v/', version: 'c2', data: { '/todos/1': 'a1', '/todos/2': 'b2' } }]);
+    const out = await client.sync(['/v/'], { expand: ['/v/'] });
+    expect(Object.keys(bodies.at(-1).baselines)).toEqual(['/v/']);
+    expect(out.changed.sort()).toEqual(['/todos/2', '/v/']);
+    expect(client.get('/todos/2')).toEqual(item('two', { done: true }));
+  });
+
   test('A collection may also be an object whose member names are resource names; other values have no members', async () => {
     store.addVersion('/index', 'i1', { '/todos/1': 'one', note: 'not a resource name' });
     store.addVersion('/plain', 'p1', 'just text\n', 'text/plain');
