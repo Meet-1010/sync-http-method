@@ -141,4 +141,4 @@ function encodeMultipart(results) {
   return { body: Buffer.concat(chunks), contentType: `${MULTIPART}; boundary="${boundary}"` };
 }
 
-module.exports = { JSON_RESULT, MULTIPART, negotiate, acceptsExactly, encodeJson, encodeMultipart, chooseBoundary, sfString, parseAccept };
+module.exports = { JSON_RESULT, MULTIPART, impliedFormat, negotiate, acceptsExactly, encodeJson, encodeMultipart, chooseBoundary, sfString, parseAccept };

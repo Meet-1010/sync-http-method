@@ -8,9 +8,9 @@ const {
 } = require('../../shared/formats');
 const { base64Encode, base64Decode } = require('../../shared/media');
 const { applyMergePatch, applySplice } = require('../../client/src/apply');
-const { rebase, mergeAlways } = require('./rebase');
-const { JSON_RESULT } = require('./encode');
-const { MAX_RESOURCES, isPeer, rememberUpdate } = require('./sync-core');
+const { rebase, mergeAlways, clientEdit, unitsOf, wireSplices } = require('./rebase');
+const { JSON_RESULT, impliedFormat } = require('./encode');
+const { MAX_RESOURCES, isPeer, rememberUpdate, recordEdit, recordedEdit } = require('./sync-core');
 
 // Atomic changes to several resources (application/sync-changes+json, sent with POST):
 //
@@ -61,6 +61,7 @@ function validate(request, isResourceName) {
   if (merge !== undefined && typeof merge !== 'boolean' && merge !== 'always') return 'merge must be a boolean or "always"';
   if (accept !== undefined && (!Array.isArray(accept) || !accept.every(a => typeof a === 'string'))) return 'accept must be an array of media types';
   if (request.peer !== undefined && !isPeer(request.peer)) return 'peer must be 1 to 128 printable ASCII characters, without spaces';
+  if (request.compact !== undefined && typeof request.compact !== 'boolean') return 'compact must be a boolean';
   for (const [name, c] of Object.entries(changes)) {
     if (!c || typeof c !== 'object' || Array.isArray(c)) return `Change for ${name} must be an object`;
     if (c.base !== null && !(isVersion(c.base) && (typeof c.base === 'string' ? [c.base] : c.base).every(id => /^[\x20-\x7E]+$/.test(id)))) {
@@ -129,6 +130,30 @@ function updateFor(mine, merged, accept, splices) {
   return { type: merged.type, encoding: 'base64', data: base64Encode(merged.data) };
 }
 
+// The versions of a text or binary resource after `base`, oldest first, up to
+// `current`, each with the edit recorded for it (see rebase.js stepsOf), or null
+// when the store cannot list them.
+async function chainOf(store, resource, base, current, context) {
+  if (typeof store.versionsAfter !== 'function') return null;
+  const after = await store.versionsAfter(resource, base.version, context);
+  if (!Array.isArray(after) || !after.length || !sameVersion(after[after.length - 1].version, current.version)) return null;
+  if (after.some(v => essence(v.type || 'application/json') !== essence(current.type))) return null;
+  let prev = base;
+  return after.map(rep => {
+    const step = { rep: { ...rep, type: rep.type || 'application/json' }, edit: recordedEdit(store, resource, prev.version, rep.version) };
+    prev = rep;
+    return step;
+  });
+}
+
+// The edit a splice patch makes to `rep`, as unit splices in wire form, or null.
+function editOfPatch(rep, patch) {
+  if (isJsonType(rep.type)) return null;
+  const text = isTextType(rep.type) && patch.unit === 'codepoint';
+  if (!text && patch.unit !== 'byte') return null;
+  return wireSplices(clientEdit(unitsOf(rep, text), patch, text), text);
+}
+
 // Plans every change against the current versions: { entries, results, failed }.
 async function plan(request, { store, context, newVersion }) {
   // 'parts': merge changes to different parts, conflicts otherwise; 'always': never conflict.
@@ -138,7 +163,9 @@ async function plan(request, { store, context, newVersion }) {
   const reads = await Promise.all(names.map(r => store.getCurrent(r, context)));
   const results = Object.create(null);
   const entries = [];
-  const updates = []; // updates the merges produced: [resource, from, to, update]
+  const updates = []; // updates known without comparing versions: [resource, from, to, splices]
+  const edits = []; // edits as made, to record: [resource, from, to, splices]
+  const mediaTypes = new Map(); // resource -> media type of an update, for compact results
   let failed = false;
   const fail = (r, result) => { results[r] = result; failed = true; };
 
@@ -174,6 +201,9 @@ async function plan(request, { store, context, newVersion }) {
       const version = newVersion(resource);
       entries.push({ resource, expect: now, version, type: rep.type, data: rep.data });
       results[resource] = { status: 200, from: base, to: version };
+      // A splice patch is the edit as made, and the update for watchers at `now`.
+      const edit = format === SPLICE ? editOfPatch(cur, c.data) : null;
+      if (edit) { edits.push([resource, now, version, edit]); updates.push([resource, now, version, c.data]); }
       continue;
     }
 
@@ -211,17 +241,35 @@ async function plan(request, { store, context, newVersion }) {
       patchFormat = derived.format;
       patch = derived.data;
     }
-    const merged = mode === 'always' ? mergeAlways(patchFormat, b, cur, mine, patch) : rebase(patchFormat, b, cur, patch);
+    const chain = patchFormat === SPLICE && !isJsonType(cur.type) ? await chainOf(store, resource, b, cur, context) : null;
+    const merged = mode === 'always' ? mergeAlways(patchFormat, b, cur, mine, patch, chain) : rebase(patchFormat, b, cur, patch, chain);
     if (merged.conflict) { fail(resource, { status: 409, current: now, reason: merged.conflict }); continue; }
     const version = newVersion(resource);
     entries.push({ resource, expect: now, version, type: cur.type, data: merged.data });
     results[resource] = { status: 200, from: base, to: version, rebased: true, ...(merged.overlapped ? { overlapped: true } : {}), update: updateFor(mine, { type: cur.type, data: merged.data }, accept, merged.forMine) };
-    if (merged.forTheirs) updates.push([resource, now, version, merged.forTheirs]);
+    mediaTypes.set(resource, cur.type);
+    if (merged.forTheirs) { updates.push([resource, now, version, merged.forTheirs]); edits.push([resource, now, version, merged.forTheirs]); }
   }
-  return { entries, results, failed, updates };
+  return { entries, results, failed, updates, edits, mediaTypes };
 }
 
 const respondWith = (status, results) => ({ status, headers: { 'Content-Type': JSON_RESULT }, body: Buffer.from(JSON.stringify({ results })) });
+
+// With "compact": true (Section 7.2), status 200 is left out, and so is an update's
+// format when it is the first accepted format for the resource's media type.
+function compactResults(results, accept, mediaTypes) {
+  const out = Object.create(null);
+  for (const [resource, r] of Object.entries(results)) {
+    if (r.status !== 200) { out[resource] = r; continue; }
+    const { status, ...rest } = r;
+    if (rest.update?.format && rest.update.format === impliedFormat(accept, mediaTypes.get(resource))) {
+      const { format, ...update } = rest.update;
+      rest.update = update;
+    }
+    out[resource] = rest;
+  }
+  return out;
+}
 
 // The whole protocol step for one write: content in, response out.
 async function resolveWrite(bodyStr, { store, context, newVersion = defaultVersion, isResourceName }) {
@@ -236,7 +284,7 @@ async function resolveWrite(bodyStr, { store, context, newVersion = defaultVersi
   if (Object.keys(request.changes).length > MAX_RESOURCES) return problemOf(413, 'Content Too Large', `At most ${MAX_RESOURCES} resources per request`);
 
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-    const { entries, results, failed, updates } = await plan(request, { store, context, newVersion });
+    const { entries, results, failed, updates, edits, mediaTypes } = await plan(request, { store, context, newVersion });
     if (failed) {
       for (const r of Object.keys(request.changes)) if (results[r]?.status === 200) results[r] = { status: 424 };
       return respondWith(409, results);
@@ -245,7 +293,9 @@ async function resolveWrite(bodyStr, { store, context, newVersion = defaultVersi
     if (outcome.ok) {
       // Watchers that held the previous version receive the merge's own update.
       for (const [resource, from, to, splices] of updates) rememberUpdate(store, resource, from, to, { format: SPLICE, data: splices });
-      return { ...respondWith(200, results), applied: { peer: request.peer, results } };
+      for (const [resource, from, to, splices] of edits) recordEdit(store, resource, from, to, splices);
+      const sent = request.compact === true ? compactResults(results, request.accept && request.accept.map(a => a.toLowerCase()), mediaTypes) : results;
+      return { ...respondWith(200, sent), applied: { peer: request.peer, results } };
     }
     // Another write landed between reading and writing: plan again from the new
     // versions. Statuses other than 412 are the store's answer (e.g. 403, 404).

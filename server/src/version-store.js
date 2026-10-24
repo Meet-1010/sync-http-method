@@ -117,12 +117,13 @@ function createMemoryStore({ maxVersions = Infinity } = {}) {
       return list.find(v => !v.deleted && v.seq <= upTo && versionKey(v.version) === key) || null;
     },
     // The versions after `version`, oldest first, up to the current one; null if
-    // `version` is not kept or the resource was removed since.
+    // `version` is not kept or the resource was removed since. (A version named
+    // twice is taken at its latest occurrence.)
     versionsAfter(resource, version) {
       const list = histories.get(resource);
       if (!list) return null;
       const key = versionKey(version);
-      const i = list.findIndex(v => !v.deleted && v.seq <= upTo && versionKey(v.version) === key);
+      const i = list.findLastIndex(v => !v.deleted && v.seq <= upTo && versionKey(v.version) === key);
       if (i === -1) return null;
       const after = list.slice(i + 1).filter(v => v.seq <= upTo);
       return after.some(v => v.deleted) ? null : after;

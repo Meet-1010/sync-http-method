@@ -27,6 +27,9 @@ This document accompanies `SYNC-method-draft.md`. Terminology follows the draft:
 | Watches | Long-lived streams hold server resources; an event computed for one watcher must never reach another with different access |
 | Atomic changes | Writes from another origin (CSRF), writes to resources the requester may not change, replayed or partially applied changes, idempotency keys that leak another requester's response |
 | Client copies | A malformed patch could corrupt or crash the client |
+| Peers | A change sent with another client's peer name could keep that client from seeing it |
+| Collections | Expanding one collection multiplies the work of a request; members the requester may not read must not be revealed |
+| History | Intermediate versions reveal changes the requester would otherwise see only as their net effect |
 
 ## 2. Implementation Status of Mitigations
 
@@ -34,7 +37,7 @@ The reference server is a research implementation. This table says which mitigat
 
 | Mitigation | Reference server |
 |---|---|
-| Max 100 resources per request, `413` | Implemented |
+| Max 1000 resources per request, `413` | Implemented, tested |
 | Max 64 KiB request body, `413` before buffering | Implemented |
 | Max 16 KiB header section, `431` | Implemented |
 | Client checks `from` equals held baseline before applying | Implemented in `client/src/apply.js` |
@@ -58,7 +61,11 @@ The reference server is a research implementation. This table says which mitigat
 | Atomic changes: per-resource authorization through the store (`write` may refuse with 403 or 404) | Implemented, tested (the policy itself is the application's) |
 | Idempotency keys scoped to the requester's credentials; reuse with different content refused (422) | Implemented, tested; keys are kept in memory (10000 most recent) and do not survive a restart |
 | Merging refuses any change to a part of a representation that changed since the client's base | Implemented, tested (including 400 random concurrent text edits checked against an oracle) |
-| Bound on the size of representations merged | **Not implemented** |
+| Bound on the work of merging | Partly: comparisons element by element are bounded (20000 units per changed segment); larger content is compared line by line, word by word, or by content-defined chunks. There is no bound on the size of a representation as such |
+| `"merge": "always"`: every insertion and deletion of both changes kept; only values both changed take the client's, reported with `overlapped` | Implemented, tested (300 random overlapping edits checked against an oracle; collaborative editing benchmark checked end to end) |
+| Peers honoured only for a change with the same credentials as the watch | Implemented, tested |
+| Collections: at most 16 per request, at most 2000 results per response (`Sync-Delta-Complete: ?0` beyond); unreadable members left out; members read from the same view or snapshot | Implemented, tested |
+| History bounded by the versions the store keeps; access as for the current version | Implemented, tested |
 | Splice documents validated (ordering, overlap, bounds, types) before anything is applied | Implemented, tested |
 | A failed update leaves the client's copy unchanged | Implemented, tested |
 | Consistent snapshots reported honestly (`Sync-Consistent: ?0` when the store cannot provide one) | Implemented, tested |
@@ -244,6 +251,29 @@ A subtle case: links in the reference implementation are encrypted with AES-CTR,
 - Idempotency keys are scoped to the requester's credentials, and a key reused with different content is refused, so repeating a request never applies it twice and never returns another requester's response.
 - Merging applies a change only if it touches parts of the representation that did not change since the client's base (JSON paths, with any array as one part; splice ranges), so no writer's change is overwritten without being seen. A randomized test checks 400 pairs of concurrent text edits against an oracle.
 
+### q) Merging every concurrent change ("merge": "always")
+
+- With `"merge": true`, no change is applied to a part of a representation that changed since the client's base. With `"merge": "always"`, a value that both changes changed takes the client's value: the client can overwrite a change it has not seen, as with an unconditional `PUT`, but only where both changed the same value, and the result reports it with `"overlapped": true`. Everything else either change made is kept: for sequences, every insertion of both and the deletions of both; for JSON, every member that only one side changed.
+- A server for which that is unacceptable for some resources refuses `"always"` for them with `422` (spec Section 9.9). Authorization is unchanged: the merged change is a change to the resource by the same requester.
+- Tested: 300 random pairs of overlapping text edits, each checked for every insertion surviving exactly once, a unit of the base surviving exactly when neither side deleted it, and order kept; the updates the merge returns are checked to bring both sides to the merged text. The collaborative editing benchmark checks the same properties end to end for 10 and 20 editors (no unit lost, duplicated or brought back).
+
+### r) Peers
+
+- A watch and a change that carry the same `peer` and come from the same credentials let the server skip streaming that change back to the watch. The credentials condition is what prevents abuse: a requester that sends another client's peer name with its own credentials does not affect that client's watch (tested). Peer names should be random (64 bits or more) so that they also cannot be guessed by someone with the same credentials, such as another tab of the same user, though that case affects only the user's own clients.
+- A skipped change is still in the response to the change itself, so nothing is lost even if the watch is on another connection.
+
+### s) Collections
+
+- Expansion adds at most a bounded number of results per response (2000 in the reference implementation, with `Sync-Delta-Complete: ?0` beyond it), and a request names at most 16 collections, so one request cannot make the server read an unbounded number of resources.
+- Members the requester may not read are left out exactly as members that do not exist are, so expansion reveals nothing beyond the collection's own representation, which the requester can read.
+- Members are read from the same view as the collection; with `"consistent": true`, from the same snapshot (tested with a change that lands between the reads).
+- A collection that names its members' versions is used as the client's baselines for those members only when the store has that version of the member; a value that is not a version is never taken for one (tested), so a crafted collection cannot make the server probe versions on the client's behalf beyond what an explicit baseline would.
+
+### t) History
+
+- History reveals intermediate versions that the client would otherwise see only as their net effect. They are versions the requester could have read at the time, and access is evaluated as for the current version; a server that must not reveal intermediate states (for example, a value that was briefly wrong) should not offer history for those resources.
+- The work is bounded by the versions the store retains.
+
 ## 4. Transport Requirements
 
 - SYNC MUST be deployed over TLS in production. Baselines reveal client state and results reveal server state.
@@ -267,6 +297,6 @@ The new surface relative to GET is baseline probing (3c), batching (3d, 3e), cac
 
 ## 6. What This Analysis Does Not Cover
 
-- Braid-style merge types or CRDT conflict resolution: SYNC's merging (spec Section 7.3) reports conflicts instead of resolving them.
+- Merging without a server (peer-to-peer CRDTs such as Braid's merge types): SYNC merges at the server (spec Section 7.3).
 - A formal model or proof; this is a threat enumeration.
 - Denial of service at the transport layer.

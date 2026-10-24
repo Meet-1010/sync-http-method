@@ -2348,6 +2348,98 @@ describe('merge: "always"', () => {
     expect(store.getCurrent('/m')).toMatchObject({ type: 'text/plain', data: 'mine\n' });
   });
 
+  test('Two replacements that share a character keep both whole: merges follow the edits as made', async () => {
+    const base = 'Line 1: the quick brown fox. Next line here\n'.repeat(3);
+    store.addVersion('/m', 'm1', base, 'text/plain');
+    const at = (text, part) => Array.from(text.slice(0, text.indexOf(part))).length;
+    // Writer B replaces "x. " with its marker, through SYNC; writer A, from m1, replaces "ox.".
+    const b = await post({ changes: { '/m': { base: 'm1', ...splice('codepoint', [[at(base, 'x. '), 3, '<5.3>']]) } } });
+    expect(b.status).toBe(200);
+    const conflicting = await post({ changes: { '/m': { base: 'm1', ...splice('codepoint', [[at(base, 'ox.'), 3, '<2.7>']]) } }, merge: true });
+    expect(conflicting.status).toBe(409);
+    const a = await post({ changes: { '/m': { base: 'm1', ...splice('codepoint', [[at(base, 'ox.'), 3, '<2.7>']]) } }, merge: 'always' });
+    expect(a.status).toBe(200);
+    const text = store.getCurrent('/m').data;
+    expect(text).toContain('<5.3>');
+    expect(text).toContain('<2.7>');
+    expect(text.indexOf('<2.7>')).toBeLessThan(text.indexOf('Next'));
+  });
+
+  test('400 writes from stale versions to text full of punctuation: no acknowledged insertion is broken, and every update is right', async () => {
+    const { resolveWrite } = require('../src/writes');
+    const { applySplice } = require('../../client/src/apply');
+    const { rng } = require('../../benchmarks/lib/dataset');
+    const random = rng(99);
+    const s2 = createMemoryStore({ maxVersions: 40 });
+    let text = Array.from({ length: 30 }, (_, i) => `Line ${i}: a.b, c; d. e! f? g.`).join('\n') + '\n';
+    s2.addVersion('/w', 'w0', text, 'text/plain');
+    const versions = ['w0'];
+    let n = 0;
+    const markers = [];
+    const markerAt = /<\d+\.\d+>/g;
+    for (let k = 0; k < 400; k++) {
+      // A writer holding one of the last 8 versions edits it: replaces up to 3 units of
+      // text it holds, never touching a marker it can see, with a new marker.
+      const base = versions[Math.max(0, versions.length - 1 - Math.floor(random() * 8))];
+      const held = s2.getVersion('/w', base).data;
+      const units = Array.from(held);
+      const taken = [];
+      for (const m of held.matchAll(markerAt)) { const s = Array.from(held.slice(0, m.index)).length; taken.push([s, s + m[0].length]); }
+      let pos, del;
+      do { pos = Math.floor(random() * units.length); del = Math.min(Math.floor(random() * 4), units.length - pos); }
+      while (taken.some(([s, e]) => pos < e && pos + del > s) || taken.some(([s, e]) => pos > s && pos < e));
+      const marker = `<${k}.${Math.floor(random() * 10)}>`;
+      const mine = units.slice(0, pos).concat(Array.from(marker), units.slice(pos + del)).join('');
+      const out = await resolveWrite(JSON.stringify({ changes: { '/w': { base, format: 'application/sync-splice+json', data: { unit: 'codepoint', splices: [[pos, del, marker]] } } }, merge: 'always' }), { store: s2, context: {}, newVersion: () => `w${++n}`, isResourceName: () => true });
+      expect(out.status).toBe(200);
+      const r = JSON.parse(out.body.toString()).results['/w'];
+      versions.push(r.to);
+      markers.push(marker);
+      // The response brings the writer's copy to the version written.
+      const stored = s2.getVersion('/w', r.to).data;
+      const got = r.update ? (r.update.format ? applySplice(mine, r.update.data) : r.update.data) : mine;
+      expect(got).toBe(stored);
+    }
+    const final = s2.getCurrent('/w').data;
+    expect(markers.filter(m => !final.includes(m))).toEqual([]);
+  });
+
+  test('With "compact": true, write results leave out status 200 and an implied update format', async () => {
+    store.addVersion('/c', 'c1', 'one two three four five six seven\n'.repeat(4), 'text/plain');
+    store.addVersion('/c', 'c2', 'ONE two three four five six seven\n' + 'one two three four five six seven\n'.repeat(3), 'text/plain');
+    const res = await post({ changes: { '/c': { base: 'c1', ...splice('codepoint', [[8, 5, 'THREE']]) }, '/n': { base: null, type: 'application/json', data: 1 } }, merge: 'always', compact: true });
+    const { results } = await res.json();
+    expect(results['/c']).toEqual({ from: 'c1', to: expect.any(String), rebased: true, update: { data: { unit: 'codepoint', splices: [[0, 3, 'ONE']] } } });
+    expect(results['/n']).toEqual({ from: null, to: expect.any(String) });
+    expect((await post({ changes: { '/n': { base: 'x', delete: true } }, compact: 'yes' })).status).toBe(422);
+  });
+
+  test('Edits composed in sequence do what applying them one after the other does', () => {
+    const { composeEdits } = require('../src/rebase');
+    const { rng } = require('../../benchmarks/lib/dataset');
+    const random = rng(5);
+    const apply = (units, splices) => { const out = units.slice(); for (const [s, d, ins] of splices.slice().reverse()) out.splice(s, d, ...ins); return out; };
+    const edits = n => {
+      const out = [];
+      let pos = 0;
+      while (pos <= n && random() < 0.8) {
+        const s = pos + Math.floor(random() * 4);
+        if (s > n) break;
+        const d = Math.min(Math.floor(random() * 4), n - s);
+        out.push([s, d, Array.from({ length: Math.floor(random() * 3) }, () => `x${Math.floor(random() * 99)}`)]);
+        pos = s + d + 1;
+      }
+      return out.filter(([, d, ins]) => d || ins.length);
+    };
+    for (let t = 0; t < 2000; t++) {
+      const s0 = Array.from({ length: Math.floor(random() * 15) }, (_, i) => `u${i}`);
+      const first = edits(s0.length);
+      const s1 = apply(s0, first);
+      const second = edits(s1.length);
+      expect(apply(s0, composeEdits(s0.length, first, second))).toEqual(apply(s1, second));
+    }
+  });
+
   test('300 random pairs of overlapping text edits: every insertion survives once, and a unit survives exactly when neither side deleted it', () => {
     const { mergeAlways } = require('../src/rebase');
     const { applySplice } = require('../../client/src/apply');

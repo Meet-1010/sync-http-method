@@ -11,7 +11,7 @@ Date: October 2026
 
 ## Abstract
 
-This document defines SYNC, a format for the HTTP QUERY method (RFC 10008), and a companion format for POST, with which a client keeps copies of many resources synchronized with a server. In one request the client states the version it holds of each resource; the server answers each independently with a patch from that version, an indication that nothing changed, or the full representation, and can keep sending the net changes as they happen. Resources may have any media type, and versions may be sets of identifiers, so causal histories are supported. A client can ask for every result to come from one consistent state of the server, so that related resources are never combined in a way that never existed, and can change several resources atomically, with the server merging changes made concurrently to different parts of a resource. Results are designed for ordinary shared caches: the server can redirect clients in the same state to one resource holding their results, name in each response the URI of the client's next catch-up, and return large updates as links to immutable resources, so that a population of clients is served by caches rather than by the origin. This document does not define a new HTTP method.
+This document defines SYNC, a format for the HTTP QUERY method (RFC 10008), and a companion format for POST, with which a client keeps copies of many resources synchronized with a server. In one request the client states the version it holds of each resource; the server answers each independently with a patch from that version, an indication that nothing changed, or the full representation, and can keep sending the net changes as they happen. Resources may have any media type, and versions may be sets of identifiers, so causal histories are supported. A client can ask for every result to come from one consistent state of the server, so that related resources are never combined in a way that never existed; can receive the members of collections it does not know by name, and every intermediate version when it needs them; and can change several resources atomically, with the server merging concurrent changes, either only where they touch different parts or always. Results are designed for ordinary shared caches: the server can redirect clients in the same state to one resource holding their results, name in each response the URI of the client's next catch-up, and return large updates as links to immutable resources, so that a population of clients is served by caches rather than by the origin. This document does not define a new HTTP method.
 
 ---
 
@@ -30,7 +30,7 @@ Keeping several resources synchronized with separate requests has four costs tha
 
 ### 1.2. Approach
 
-SYNC is a query format, identified by the media type `application/sync-baseline+json`, sent with QUERY [RFC10008] to a *sync resource*. QUERY already provides a safe, idempotent request whose content describes the query, with defined caching (Section 2.7 of [RFC10008]), conditional requests (Section 2.6), and a way to give results a URI (Sections 2.3 and 2.4). On top of it this document defines:
+SYNC is a query format, identified by the media type `application/sync-baseline+json`, sent with QUERY [RFC10008] to a *sync resource*. QUERY already provides a safe, idempotent request whose content describes the query, with defined caching (Section 2.7 of [RFC10008]), conditional requests (Section 2.6 of [RFC10008]), and a way to give results a URI (Sections 2.3 and 2.4 of [RFC10008]). On top of it this document defines:
 
 - **per-resource results**, so that a failure for one resource never affects the others (Section 4.4);
 - **representations of any media type**, with JSON Patch, JSON Merge Patch, a text and binary *splice* patch, or the full representation (Section 4.5);
@@ -121,7 +121,8 @@ Accept: application/sync-result+json
     "/doc.md": ["alice-17", "bob-9"],
     "/config": null
   },
-  "accept": ["application/merge-patch+json", "application/sync-splice+json"],
+  "accept": ["application/merge-patch+json",
+             "application/sync-splice+json"],
   "consistent": true,
   "links": true,
   "redirect": true
@@ -292,10 +293,13 @@ The server selects a result format by proactive negotiation on `Accept` ([RFC911
     "/users":  { "status": 200, "from": "a4f2", "to": "c93b",
                  "format": "application/merge-patch+json",
                  "data": { "1": { "email": "new@example.com" } } },
-    "/doc.md": { "status": 200, "from": ["alice-17", "bob-9"], "to": "alice-18",
+    "/doc.md": { "status": 200, "from": ["alice-17", "bob-9"],
+                 "to": "alice-18",
                  "format": "application/sync-splice+json",
-                 "data": { "unit": "codepoint", "splices": [[120, 4, "SYNC"]] } },
-    "/logo":   { "status": 200, "from": null, "to": "l7", "type": "image/png",
+                 "data": { "unit": "codepoint",
+                           "splices": [[120, 4, "SYNC"]] } },
+    "/logo":   { "status": 200, "from": null, "to": "l7",
+                 "type": "image/png",
                  "href": "/sync/u/8Jv3Qm0yX4sZt2cHkT1qLw..." },
     "/config": { "status": 304, "to": "5d0e" },
     "/gone":   { "status": 404 }
@@ -332,7 +336,8 @@ The multipart format carries representations of any type without re-encoding the
 A splice document describes replacements of ranges of a representation:
 
 ```json
-{ "unit": "codepoint", "splices": [[120, 4, "SYNC"], [300, 0, "new line\n"]] }
+{ "unit": "codepoint",
+  "splices": [[120, 4, "SYNC"], [300, 0, "new line\n"]] }
 ```
 
 - `unit`: `"codepoint"` or `"byte"`.
@@ -353,11 +358,15 @@ A client changes several resources together by sending `POST` to the sync resour
 ```json
 {
   "changes": {
-    "/doc.md": { "base": "v7", "format": "application/sync-splice+json",
-                 "data": { "unit": "codepoint", "splices": [[120, 4, "SYNC"]] } },
-    "/todos":  { "base": "t3", "format": "application/merge-patch+json",
+    "/doc.md": { "base": "v7",
+                 "format": "application/sync-splice+json",
+                 "data": { "unit": "codepoint",
+                           "splices": [[120, 4, "SYNC"]] } },
+    "/todos":  { "base": "t3",
+                 "format": "application/merge-patch+json",
                  "data": { "3": { "done": true } } },
-    "/new":    { "base": null, "type": "application/json", "data": { "title": "New" } },
+    "/new":    { "base": null, "type": "application/json",
+                 "data": { "title": "New" } },
     "/old":    { "base": "o2", "delete": true }
   },
   "merge": true
@@ -369,6 +378,7 @@ A client changes several resources together by sending `POST` to the sync resour
 - `merge` (OPTIONAL, default `false`): `false`, `true`, or `"always"`. `true` allows the server to apply a change whose base is not the current version when the two do not overlap; `"always"` asks it to merge them in every case (Section 7.3).
 - `accept` (OPTIONAL): as in Section 4.2, for the updates in the response.
 - `peer` (OPTIONAL): the client's name for itself in its watches (Section 4.12).
+- `compact` (OPTIONAL, boolean, default `false`): as in Section 5.1, results with status `200` omit `status`, and an `update` omits `format` when it is the first format in `accept` (or its default) that applies to the resource's media type.
 
 Content that is not valid JSON is rejected with `400`, and content that does not satisfy this section with `422`, as in Section 4.3.
 
@@ -407,7 +417,7 @@ With `"merge": "always"`, the server merges the two changes in every case, by th
 - JSON values, member by member and recursively: a member that only one change changes takes that change's value, and a member that one change removes and the other does not change is removed. A value that both change is merged when both make it an object, or both an array, and when both replace the same element of an array; otherwise it takes the client's value, the later change.
 - A deletion of the resource, a representation whose media type differs from that of B or of C, or a full representation whose base the server no longer retains: the client's change is applied as if its base were C.
 
-The server infers each change as an edit of B: an edit that turns B into C, and one that turns B into the client's version. For text it SHOULD align lines, then words within changed lines, then code points within changed words, so that a word that one change replaces is kept whole; it SHOULD align JSON array elements by equality. A server MAY use any alignment: the merged representation is the server's, and the result tells the client what it is.
+For text and binary content, the client's change is the splices it sent. The change from B to C is, where the server has them, the edits that made each version from B to C, as they were made, and the server moves the client's change across them one version at a time; otherwise it is an edit that the server infers by comparing the versions. For text it SHOULD then align lines, then words within changed lines, then code points within changed words, so that a word that one change replaces is kept whole; it SHOULD align JSON array elements by equality. Following the edits as made matters: comparing versions can attribute to B a character that two insertions both contain, such as a "." in two inserted words, and so split one of them. A splice that the client sent and that keeps less than half of what it replaces is a replacement as the client made it. A server MAY use any alignment: the merged representation is the server's, and the result tells the client what it is.
 
 When a change is applied after merging, its result has `"rebased": true` and an `update`: a patch (`format` and `data`) or a full representation (`type` and `data`, and `encoding` where needed) that brings the client's copy, its base with its own change applied, to the new version. With `"merge": true`, the merged representation is determined by B, C, and the change, so every server produces the same result. With `"merge": "always"`, the result also has `"overlapped": true` when both changes changed the same part of the representation, so that a client can show the outcome to the user. With `"merge": "always"`, a change conflicts (`409`) only when it is a patch whose base the server no longer retains, since the patch cannot be applied.
 
@@ -421,7 +431,7 @@ A client that does not receive the response does not know whether the changes we
 
 ### 8.1. Safety, Idempotency, Caching, Conditional and Range Requests
 
-SYNC requests are QUERY requests and are therefore safe and idempotent. Their responses are cacheable with the request content in the cache key (Section 2.7 of [RFC10008]). Results usually depend on the requester (Section 4.1); a server MUST NOT let shared caches store responses that do, and SHOULD send `Cache-Control: private` or `no-store` for them. A server MUST treat semantically equivalent request content identically, so that a cache's normalization of the content cannot produce an incorrect response. Conditional requests apply to the results (Section 2.6 of [RFC10008]); a server MAY use a resource's strong entity tag as its version identifier, with the caution that entity tags can differ between content codings of one state. Byte ranges are of little use for results (Section 2.8 of [RFC10008]); Section 4.10 provides partial results.
+SYNC requests are QUERY requests and are therefore safe and idempotent. Their responses are cacheable with the request content in the cache key (Section 2.7 of [RFC10008]), under the rules of HTTP caching [RFC9111]. Results usually depend on the requester (Section 4.1); a server MUST NOT let shared caches store responses that do, and SHOULD send `Cache-Control: private` or `no-store` for them. A server MUST treat semantically equivalent request content identically, so that a cache's normalization of the content cannot produce an incorrect response. Conditional requests apply to the results (Section 2.6 of [RFC10008]); a server MAY use a resource's strong entity tag as its version identifier, with the caution that entity tags can differ between content codings of one state. Byte ranges are of little use for results (Section 2.8 of [RFC10008]); Section 4.10 provides partial results.
 
 A server MAY give the results or the query a URI (`Content-Location`, `Location`; Sections 2.3 and 2.4 of [RFC10008]). Shared results (Section 4.9) use the redirection of Section 2.5 of [RFC10008] with a URI that names the state as well as the query. Links (Section 4.8) differ in granularity: each names one resource's update, which many different queries share.
 
@@ -495,7 +505,7 @@ Some servers, intermediaries, and libraries do not yet support QUERY. A server M
 
 ### 11.1. Media Types
 
-This document registers four media types in the "Media Types" registry, with the following common template values:
+This document registers four media types in the "Media Types" registry, following the procedures of [RFC6838], with the following common template values:
 
 - Type name: application
 - Required parameters: none
@@ -527,9 +537,22 @@ The body part fields of Section 5.2 are not HTTP fields and are not registered.
 
 ---
 
-## 12. References
+## 12. Open Questions
 
-### 12.1. Normative References
+1. **Relationship to Braid.** Should multi-resource catch-up be specified as an extension of Braid's versioning and update model, with SYNC's request as its multi-resource form?
+2. **Patch formats.** Should the splice format give way to Braid's range patches [BRAID] once those are specified, or should both be registered?
+3. **Unrecognized baselines.** Should the per-resource status align with the `432 (Version Not Found)` status of [BRAID-VERSIONS]?
+4. **Caching of QUERY responses.** Should this document define a canonical form of the request content to make caches' normalization more effective? Should it recommend a freshness lifetime for `303` responses to SYNC requests (Section 4.9), so that QUERY-aware caches also absorb the requests themselves?
+5. **Partial results.** Is omission sufficient, or is a continuation token needed?
+6. **Merge types.** Should a resource be able to declare a merge type [BRAID] that the server applies to concurrent changes in place of the rules of Section 7.3? Should the text alignment of Section 7.3 be specified exactly, so that every server merges alike?
+7. **Watching.** Server-Sent Events are widely supported; should a multipart stream, as in [EVENTS-QUERY], also be defined?
+8. **Venue.** HTTPAPI or HTTPBIS.
+
+---
+
+## 13. References
+
+### 13.1. Normative References
 
 - [RFC2046] Freed, N. and N. Borenstein, "Multipurpose Internet Mail Extensions (MIME) Part Two: Media Types", RFC 2046, November 1996.
 - [RFC2119] Bradner, S., "Key words for use in RFCs to Indicate Requirement Levels", BCP 14, RFC 2119, March 1997.
@@ -551,7 +574,7 @@ The body part fields of Section 5.2 are not HTTP fields and are not registered.
 - [HTML] WHATWG, "HTML Living Standard", Section 9.2 "Server-sent events", https://html.spec.whatwg.org/multipage/server-sent-events.html.
 - [RFC4918] Dusseault, L., "HTTP Extensions for Web Distributed Authoring and Versioning (WebDAV)", RFC 4918, June 2007.
 
-### 12.2. Informative References
+### 13.2. Informative References
 
 - [BRAID] Toomim, M., et al., "Braid-HTTP: Synchronization for HTTP", draft-toomim-httpbis-braid-http-04 (expired).
 - [BRAID-VERSIONS] Toomim, M., "HTTP Resource Versioning", draft-toomim-httpbis-versions-04 (expired).
@@ -563,19 +586,6 @@ The body part fields of Section 5.2 are not HTTP fields and are not registered.
 - [RFC6578] Daboo, C. and A. Quillaud, "Collection Synchronization for Web Distributed Authoring and Versioning (WebDAV)", RFC 6578, March 2012.
 - [RFC8620] Jenkins, N. and C. Newman, "The JSON Meta Application Protocol (JMAP)", RFC 8620, July 2019.
 - [FETCH] WHATWG, "Fetch Standard", https://fetch.spec.whatwg.org/.
-
----
-
-## 13. Open Questions
-
-1. **Relationship to Braid.** Should multi-resource catch-up be specified as an extension of Braid's versioning and update model, with SYNC's request as its multi-resource form?
-2. **Patch formats.** Should the splice format give way to Braid's range patches [BRAID] once those are specified, or should both be registered?
-3. **Unrecognized baselines.** Should the per-resource status align with the `432 (Version Not Found)` status of [BRAID-VERSIONS]?
-4. **Caching of QUERY responses.** Should this document define a canonical form of the request content to make caches' normalization more effective? Should it recommend a freshness lifetime for `303` responses to SYNC requests (Section 4.9), so that QUERY-aware caches also absorb the requests themselves?
-5. **Partial results.** Is omission sufficient, or is a continuation token needed?
-6. **Merge types.** Should a resource be able to declare a merge type [BRAID] that the server applies to concurrent changes in place of the rules of Section 7.3? Should the text alignment of Section 7.3 be specified exactly, so that every server merges alike?
-7. **Watching.** Server-Sent Events are widely supported; should a multipart stream, as in [EVENTS-QUERY], also be defined?
-8. **Venue.** HTTPAPI or HTTPBIS.
 
 ---
 

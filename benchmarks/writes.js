@@ -271,7 +271,7 @@ async function editsHttp(origin, proxy, ifMatch) {
   return { label: ifMatch ? 'HTTP: PUT the whole document with If-Match, retry on 412' : 'HTTP: PUT the whole document, last writer wins', perSecond: (W * E) / seconds, retries, lost, acknowledged: acknowledged.length };
 }
 
-async function editsSync(origin, proxy) {
+async function editsSync(origin, proxy, merge = true) {
   const { store } = origin;
   store.addVersion('/doc', newVersion(), initialText, 'text/plain');
   const url = `http://sync.example/sync`;
@@ -286,7 +286,7 @@ async function editsSync(origin, proxy) {
       const marker = `<${w}.${e}>`;
       for (;;) {
         try {
-          await client.write({ '/doc': { value: edit(client.get('/doc'), marker, random) } }, { merge: true });
+          await client.write({ '/doc': { value: edit(client.get('/doc'), marker, random) } }, { merge });
           acknowledged.push(marker);
           break;
         } catch (err) {
@@ -300,7 +300,10 @@ async function editsSync(origin, proxy) {
   const seconds = (performance.now() - t0) / 1000;
   const final = store.getCurrent('/doc').data;
   const lost = acknowledged.filter(m => !final.includes(m)).length;
-  return { label: 'SYNC: splice from the version held, merged by the server', perSecond: (W * E) / seconds, retries, lost, acknowledged: acknowledged.length };
+  const label = merge === 'always'
+    ? 'SYNC: splice from the version held, "merge": "always" (never retried)'
+    : 'SYNC: splice from the version held, merged by the server ("merge": true)';
+  return { label, perSecond: (W * E) / seconds, retries, lost, acknowledged: acknowledged.length };
 }
 
 // ── Run ──────────────────────────────────────────────────────────────────────
@@ -318,7 +321,7 @@ async function measure(fn, ...args) {
 
 async function main() {
   const transfers = [await measure(transfersHttp), await measure(transfersSync)];
-  const edits = [await measure(editsHttp, true), await measure(editsHttp, false), await measure(editsSync)];
+  const edits = [await measure(editsHttp, true), await measure(editsHttp, false), await measure(editsSync, true), await measure(editsSync, 'always')];
   return { transfers, edits };
 }
 
@@ -335,7 +338,7 @@ function report({ transfers, edits }) {
   md += `\n## How to read this\n\n`;
   md += `- **Transfers**: with separate requests, readers can see one account debited and the other not yet credited, and when the second write fails the first has to be undone by yet another request. An atomic write changes both or neither, and consistent reads see only committed states.\n`;
   md += `- **Edits**: a conditional PUT of the whole document fails whenever another writer got in first, and the whole document travels each time; without a condition, concurrent edits overwrite each other. SYNC sends only the edit and the server merges edits to different places; only edits that overlap are retried.\n`;
-  md += `- Braid's merge types (for example braid-text) also merge concurrent text edits without retries; this benchmark compares SYNC with plain HTTP.\n`;
+  md += `- With "merge": "always", no change is ever retried: edits that meet are merged too. Collaborative editing against braid-text, whose CRDT also never retries, is measured in benchmarks/collab-results.md.\n`;
   return md;
 }
 

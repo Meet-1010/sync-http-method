@@ -30,7 +30,9 @@
     "bench:consistency": "node benchmarks/consistency.js",
     "bench:storm": "node benchmarks/storm.js",
     "bench:live": "node benchmarks/live.js",
-    "bench:writes": "node benchmarks/writes.js"
+    "bench:writes": "node benchmarks/writes.js",
+    "bench:collab": "node benchmarks/collab.js",
+    "bench:collections": "node benchmarks/collections.js"
   },
   "keywords": [
     "atomic",

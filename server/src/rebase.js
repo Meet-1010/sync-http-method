@@ -106,33 +106,135 @@ function transformSplices(mine, theirs) {
   return { splices: out };
 }
 
-// Both changes as edit scripts against the base: the server's (base to current),
-// and the client's, recomputed from the base and the client's result so that its
-// shape does not depend on how the client built its patch.
-function editsOf(base, current, patch, text) {
-  if (text) {
-    const mine = applySplice(textOf(base), patch);
-    return { theirs: editTextSplices(textOf(base), textOf(current)).splices, mine: editTextSplices(textOf(base), mine).splices };
+// ── Edits along the versions ─────────────────────────────────────────────────
+//
+// A client's change from an older version is moved across every version since,
+// one at a time, as operational transformation does: by the edit that made each
+// version, as recorded when it was made through this server (sync-core
+// recordEdit), or, for a version made otherwise, by the edit found by comparing it
+// with the one before. The client's own edit is its splices as it sent them.
+// Following recorded edits keeps each writer's insertion whole: comparing versions
+// alone can attribute a character that two edits both happen to contain (a "."
+// in two inserted words, say) to the base, and so split one of them.
+
+const unitsOf = (rep, text) => (text ? Array.from(textOf(rep)) : [...representationBytes(rep)]);
+const unitSplices = (splices, text) => splices.map(([s, d, ins]) => [s, d, text ? Array.from(ins) : [...Buffer.from(ins, 'base64')]]);
+const wireSplices = (list, text) => ({ unit: text ? 'codepoint' : 'byte', splices: list.map(([s, d, ins]) => [s, d, text ? ins.join('') : Buffer.from(ins).toString('base64')]) });
+const lengthAfter = (n, splices) => splices.reduce((len, [, d, ins]) => len - d + ins.length, n);
+
+// The client's edit: its splices as sent. A splice that keeps most of what it
+// replaces (at least half of the longer side) carries units it did not change, as
+// a patch made as the difference between two texts can; it is compared unit by
+// unit within its range. One that keeps less is a replacement as the client made
+// it, and stays whole, so that a unit it happens to share with the text it
+// replaced is not taken for one it kept.
+function clientEdit(baseUnits, patch, text) {
+  const out = [];
+  for (const [s, d, insWire] of patch.splices) {
+    const ins = text ? Array.from(insWire) : [...Buffer.from(insWire, 'base64')];
+    if (!d || !ins.length) { out.push([s, d, ins]); continue; }
+    const del = baseUnits.slice(s, s + d);
+    const refined = unitSplices((text ? editTextSplices(del.join(''), ins.join('')) : editByteSplices(Uint8Array.from(del), Uint8Array.from(ins))).splices, text);
+    const kept = d - refined.reduce((n, [, rd]) => n + rd, 0);
+    if (kept * 2 < Math.max(d, ins.length)) { out.push([s, d, ins]); continue; }
+    for (const [rs, rd, ri] of refined) out.push([s + rs, rd, ri]);
   }
-  const baseBytes = new Uint8Array(representationBytes(base));
-  const mine = applySplice(baseBytes, patch);
-  return { theirs: editByteSplices(baseBytes, new Uint8Array(representationBytes(current))).splices, mine: editByteSplices(baseBytes, mine).splices };
+  return out;
 }
 
-function rebaseSplice(base, current, patch) {
-  const text = isTextType(current.type) && patch.unit === 'codepoint';
-  if (!text && patch.unit !== 'byte') return { conflict: 'splice unit does not match the media type' };
-  const { theirs, mine } = editsOf(base, current, patch, text);
-  // Byte splices carry base64 insertions; their length in octets is what moves positions.
-  const theirSplices = text ? theirs : theirs.map(([s, d, b64]) => [s, d, Buffer.from(b64, 'base64')]);
-  const moved = transformSplices(mine, theirSplices);
-  if (moved.conflict) return moved;
-  try {
-    const target = text ? textOf(current) : new Uint8Array(representationBytes(current));
-    return { data: applySplice(target, { unit: patch.unit, splices: moved.splices }) };
-  } catch (e) {
-    return { conflict: `does not apply to the current version: ${e.message}` };
+// The steps from the base to the current version: [{ units, edit }], each a version
+// and the edit (unit splices) that turned it into the next. chain: the versions
+// after the base, oldest first, with the edit recorded for each ({ rep, edit }),
+// or null to go from the base to the current version in one step.
+function stepsOf(base, current, chain, text) {
+  const reps = chain && chain.length ? chain : [{ rep: current }];
+  const steps = [];
+  let prev = base;
+  let prevUnits = unitsOf(base, text);
+  for (const { rep, edit } of reps) {
+    const units = unitsOf(rep, text);
+    let splices = edit && edit.unit === (text ? 'codepoint' : 'byte') ? unitSplices(edit.splices, text) : null;
+    // A recorded edit must lead from one version to the other.
+    if (splices && lengthAfter(prevUnits.length, splices) !== units.length) splices = null;
+    if (!splices) {
+      const found = text ? editTextSplices(textOf(prev), textOf(rep)) : editByteSplices(new Uint8Array(representationBytes(prev)), new Uint8Array(representationBytes(rep)));
+      splices = unitSplices(found.splices, text);
+    }
+    steps.push({ units: prevUnits, edit: splices });
+    prev = rep;
+    prevUnits = units;
   }
+  return { steps, currentUnits: prevUnits };
+}
+
+function applyUnits(units, splices) {
+  const out = [];
+  let pos = 0;
+  for (const [s, d, ins] of splices) {
+    for (; pos < s; pos++) out.push(units[pos]);
+    for (const u of ins) out.push(u);
+    pos = s + d;
+  }
+  for (; pos < units.length; pos++) out.push(units[pos]);
+  return out;
+}
+
+// Splices that do what `first` (on a sequence of n units) and then `second` do.
+function composeEdits(n, first, second) {
+  const mid = []; // the sequence after `first`: indices kept from the original, or inserted units
+  let pos = 0;
+  for (const [s, d, ins] of first) {
+    for (; pos < s; pos++) mid.push({ k: pos });
+    for (const u of ins) mid.push({ u });
+    pos = s + d;
+  }
+  for (; pos < n; pos++) mid.push({ k: pos });
+  const end = [];
+  let p = 0;
+  for (const [s, d, ins] of second) {
+    for (; p < s; p++) end.push(mid[p]);
+    for (const u of ins) end.push({ u });
+    p = s + d;
+  }
+  for (; p < mid.length; p++) end.push(mid[p]);
+  const out = [];
+  const edit = (at, del, ins) => {
+    const last = out[out.length - 1];
+    if (last && last[0] + last[1] === at) { last[1] += del; for (const u of ins) last[2].push(u); }
+    else out.push([at, del, [...ins]]);
+  };
+  let k0 = 0;
+  for (const t of end) {
+    if (t.k === undefined) { edit(k0, 0, [t.u]); continue; }
+    if (t.k > k0) edit(k0, t.k - k0, []);
+    k0 = t.k + 1;
+  }
+  if (k0 < n) edit(k0, n - k0, []);
+  return out;
+}
+
+const spliceKind = (current, patch) => {
+  const text = isTextType(current.type) && patch.unit === 'codepoint';
+  return text || patch.unit === 'byte' ? { text } : null;
+};
+
+// merge: true. The change is moved across every step; it conflicts with a step
+// that changed a part it changes. Returns { data, edit } (edit: the change as made
+// to the current version, to record) or { conflict }.
+function rebaseSplice(base, current, patch, chain) {
+  const kind = spliceKind(current, patch);
+  if (!kind) return { conflict: 'splice unit does not match the media type' };
+  const { text } = kind;
+  let mine;
+  try { mine = clientEdit(unitsOf(base, text), patch, text); } catch (e) { return { conflict: `does not apply to the base: ${e.message}` }; }
+  const { steps, currentUnits } = stepsOf(base, current, chain, text);
+  for (const step of steps) {
+    const moved = transformSplices(mine, step.edit);
+    if (moved.conflict) return moved;
+    mine = moved.splices;
+  }
+  const merged = applyUnits(currentUnits, mine);
+  return { data: text ? merged.join('') : Uint8Array.from(merged), forTheirs: wireSplices(mine, text) };
 }
 
 const textOf = rep => (typeof rep.data === 'string' ? rep.data : utf8Decode(representationBytes(rep)));
@@ -271,45 +373,58 @@ function merge3(base, theirs, mine, state) {
   return mine;
 }
 
-function mergeSpliceAlways(base, current, patch) {
-  const text = isTextType(current.type) && patch.unit === 'codepoint';
-  if (!text && patch.unit !== 'byte') return { conflict: 'splice unit does not match the media type' };
-  const units = text ? s => Array.from(s) : b64 => [...Buffer.from(b64, 'base64')];
-  const baseUnits = text ? Array.from(textOf(base)) : [...representationBytes(base)];
-  const edits = editsOf(base, current, patch, text);
-  const theirs = edits.theirs.map(([s, d, ins]) => [s, d, units(ins)]);
-  const mine = edits.mine.map(([s, d, ins]) => [s, d, units(ins)]);
-  const { merged, forMine, forTheirs } = mergeWithUpdates(baseUnits, theirs, mine);
-  const overlapped = !!transformSplices(mine, theirs).conflict;
-  const wire = list => ({ unit: text ? 'codepoint' : 'byte', splices: list.map(([s, d, ins]) => [s, d, text ? ins.join('') : Buffer.from(ins).toString('base64')]) });
-  return { data: text ? merged.join('') : Uint8Array.from(merged), overlapped, forMine: wire(forMine), forTheirs: wire(forTheirs) };
+// merge: "always". At each step the change and the step's edit are merged by the
+// sequence rules above; what the change becomes there is carried to the next. The
+// response's update is the composition of what each step did to the client's text.
+function mergeSpliceAlways(base, current, patch, chain) {
+  const kind = spliceKind(current, patch);
+  if (!kind) return { conflict: 'splice unit does not match the media type' };
+  const { text } = kind;
+  const baseUnits = unitsOf(base, text);
+  let mine;
+  try { mine = clientEdit(baseUnits, patch, text); } catch (e) { return { conflict: `does not apply to the base: ${e.message}` }; }
+  const mineLength = lengthAfter(baseUnits.length, mine);
+  const { steps } = stepsOf(base, current, chain, text);
+  let overlapped = false;
+  let forMine = null;
+  let merged = null;
+  for (const step of steps) {
+    if (transformSplices(mine, step.edit).conflict) overlapped = true;
+    const r = mergeWithUpdates(step.units, step.edit, mine);
+    forMine = forMine ? composeEdits(mineLength, forMine, r.forMine) : r.forMine;
+    mine = r.forTheirs;
+    merged = r.merged;
+  }
+  return { data: text ? merged.join('') : Uint8Array.from(merged), overlapped, forMine: wireSplices(forMine, text), forTheirs: wireSplices(mine, text) };
 }
 
 // base, current and mine (the client's representation: base with its change):
 // { type, data }. Never conflicts; see above.
-function mergeAlways(format, base, current, mine, patch) {
+// chain: as for stepsOf (text and binary content only).
+function mergeAlways(format, base, current, mine, patch, chain = null) {
   if (isJsonType(current.type) && isJsonType(mine.type)) {
     const state = { overlapped: false };
     const data = merge3(base.data, current.data, mine.data, state);
     return { data, overlapped: state.overlapped };
   }
-  if (format === SPLICE && !isJsonType(current.type)) return mergeSpliceAlways(base, current, patch);
+  if (format === SPLICE && !isJsonType(current.type)) return mergeSpliceAlways(base, current, patch, chain);
   return { conflict: `cannot merge ${format} into ${current.type}` };
 }
 
 // ── Entry point ──────────────────────────────────────────────────────────────
 
 // base and current: { type, data }; the client's change is a patch in `format`.
-function rebase(format, base, current, patch) {
+// chain: as for stepsOf (splices only).
+function rebase(format, base, current, patch, chain = null) {
   if (format === JSON_PATCH || format === MERGE_PATCH) {
     if (!isJsonType(current.type)) return { conflict: `${format} applies to JSON representations` };
     return rebaseJson(format, base.data, current.data, patch);
   }
   if (format === SPLICE) {
     if (isJsonType(current.type)) return { conflict: 'splices apply to text and binary representations' };
-    return rebaseSplice(base, current, patch);
+    return rebaseSplice(base, current, patch, chain);
   }
   return { conflict: `unsupported format ${format}` };
 }
 
-module.exports = { rebase, mergeAlways, mergeSequences, mergeWithUpdates, merge3, transformSplices, partOf, mergePatchPaths };
+module.exports = { rebase, mergeAlways, mergeSequences, mergeWithUpdates, composeEdits, clientEdit, unitsOf, wireSplices, merge3, transformSplices, partOf, mergePatchPaths };

@@ -289,15 +289,42 @@ function refineEdit(start, deleted, inserted) {
   return kept * 2 >= longer || longer > WORD_LIMIT ? parts : [[start, del.length, inserted]];
 }
 
-function editTextSplices(oldText, newText) {
-  const splices = [];
-  for (const block of splicesFromParts(diffLines(oldText, newText))) {
-    if (!block.del || !block.ins) { splices.push([block.start, block.del, block.ins]); continue; }
-    for (const sp of splicesFromParts(diffWordsWithSpace(block.deleted, block.ins), block.start)) {
-      splices.push(...refineEdit(sp.start, sp.deleted, sp.ins));
-    }
+// A replaced block: words that changed, each refined to code points when worth it.
+function refineBlock(splices, block) {
+  if (!block.del || !block.ins) { splices.push([block.start, block.del, block.ins]); return; }
+  for (const sp of splicesFromParts(diffWordsWithSpace(block.deleted, block.ins), block.start)) {
+    splices.push(...refineEdit(sp.start, sp.deleted, sp.ins));
   }
-  return { unit: 'codepoint', splices };
+}
+
+const SPAN_LIMIT = 20000;
+const isWordUnit = u => u !== undefined && /[\p{L}\p{N}_]/u.test(u);
+const changedUnits = list => list.reduce((n, [, d, ins]) => n + d + codepoints(ins).length, 0);
+
+// Two alignments, of which the one that changes fewer code points is used: lines
+// first (then words, then code points), and the one span in which the texts differ
+// (refined the same way). Lines that repeat can make the first pair the wrong lines:
+// a change to the first of several equal lines can align as a new line inserted
+// before them and the last one deleted.
+function editTextSplices(oldText, newText) {
+  const byLines = [];
+  for (const block of splicesFromParts(diffLines(oldText, newText))) refineBlock(byLines, block);
+  const a = codepoints(oldText);
+  const b = codepoints(newText);
+  let p = 0;
+  while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  let q = 0;
+  while (q < a.length - p && q < b.length - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++;
+  // The span starts and ends between words, so that letters that two different
+  // words share at their ends are not taken as kept.
+  while (p > 0 && isWordUnit(a[p - 1]) && (isWordUnit(a[p]) || isWordUnit(b[p]))) p--;
+  while (q > 0 && isWordUnit(a[a.length - q]) && (isWordUnit(a[a.length - q - 1]) || isWordUnit(b[b.length - q - 1]))) q--;
+  if (a.length - p - q + b.length - p - q <= SPAN_LIMIT) {
+    const bySpan = [];
+    refineBlock(bySpan, { start: p, del: a.length - p - q, deleted: a.slice(p, a.length - q).join(''), ins: b.slice(p, b.length - q).join('') });
+    if (changedUnits(bySpan) < changedUnits(byLines)) return { unit: 'codepoint', splices: bySpan.filter(([, d, ins]) => d || ins) };
+  }
+  return { unit: 'codepoint', splices: byLines };
 }
 
 function editByteSplices(oldBytes, newBytes) {

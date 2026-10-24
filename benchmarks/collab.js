@@ -195,7 +195,10 @@ function syncEditors(port, run, dispatcher, counters) {
     if (to === from) return local;
     return mergeSequences(Array.from(from), units(editTextSplices(from, to)), units(editTextSplices(from, local))).join('');
   };
-  const resultText = (res, from) => (res.format === SPLICE ? applySplice(from, res.data) : res.data);
+  // Results are compact, as SyncClient asks for them: status 200 and the splice
+  // format (implied for text) are left out.
+  const resultText = (res, from) => (res.format === SPLICE || (!res.type && res.from) ? applySplice(from, res.data) : res.data);
+  const statusOf = res => res.status ?? 200;
 
   return (editor, done) => {
     const seen = new Set(Array.from(baseText));
@@ -221,9 +224,9 @@ function syncEditors(port, run, dispatcher, counters) {
     function applyEvents() {
       const own = events.map(e => e.to).lastIndexOf(held.version);
       if (own !== -1) events = events.slice(own + 1);
-      while (events.length && (events[0].status === 304 || events[0].from === held.version)) {
+      while (events.length && (statusOf(events[0]) === 304 || events[0].from === held.version)) {
         const e = events.shift();
-        if (e.status === 200) advance(e.to, resultText(e, held.text));
+        if (statusOf(e) === 200) advance(e.to, resultText(e, held.text));
       }
       if (events.length && !gapTimer) gapTimer = setTimeout(() => { gapTimer = null; if (events.length) { events = []; behind = true; pump(); } }, RTT_MS);
     }
@@ -231,25 +234,26 @@ function syncEditors(port, run, dispatcher, counters) {
     async function catchUp() {
       behind = false;
       counters.catchUps++;
-      const r = await f('QUERY', { baselines: { [DOC]: held.version } }, 'application/sync-result+json', controller.signal);
+      const r = await f('QUERY', { baselines: { [DOC]: held.version }, compact: true }, 'application/sync-result+json', controller.signal);
       if (r.status === 204) return; // nothing changed since the version held
       const out = await r.json();
       const res = out.results[DOC];
-      if (res.status === 200) advance(res.to, resultText(res, held.text));
+      if (statusOf(res) === 200) advance(res.to, resultText(res, held.text));
     }
 
     async function write() {
       const sent = local;
       const changes = { [DOC]: { base: held.version, format: SPLICE, data: editTextSplices(held.text, sent) } };
-      const out = await (await f('POST', { changes, merge: 'always', peer }, 'application/sync-result+json', controller.signal)).json();
+      const out = await (await f('POST', { changes, merge: 'always', peer, compact: true }, 'application/sync-result+json', controller.signal)).json();
       const r = out.results[DOC];
-      if (r.status !== 200) throw new Error(`write ${r.status} ${r.reason || ''}`);
+      if (statusOf(r) !== 200) throw new Error(`write ${r.status} ${r.reason || ''}`);
       counters.writes++;
       // Versions are numbered here, so the age of the base can be seen (the server needs to keep it).
       counters.maxBaseAge = Math.max(counters.maxBaseAge, Number(r.to.slice(1)) - 1 - Number(changes[DOC].base.slice(1)));
       if (r.rebased) counters.merged++;
       if (r.overlapped) counters.overlapped++;
-      const merged = r.update ? resultText(r.update, sent) : sent;
+      // An update without a type is a splice (its format implied); with one, the text.
+      const merged = r.update ? (r.update.type ? r.update.data : applySplice(sent, r.update.data)) : sent;
       // Edits typed meanwhile sit on top of `sent`: move them onto the merged text.
       local = rebaseText(sent, merged, local);
       held = { version: r.to, text: merged };
@@ -276,7 +280,7 @@ function syncEditors(port, run, dispatcher, counters) {
     }
 
     (async () => {
-      const res = await f('QUERY', { baselines: { [DOC]: 'v0' }, watch: true, peer }, 'text/event-stream', controller.signal);
+      const res = await f('QUERY', { baselines: { [DOC]: 'v0' }, watch: true, peer, compact: true }, 'text/event-stream', controller.signal);
       const decoder = new TextDecoder();
       let buffer = '';
       for await (const chunk of res.body) {

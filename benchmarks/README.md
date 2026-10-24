@@ -1,6 +1,6 @@
 # Benchmarks
 
-Five benchmarks. Each checks every client's final state against the server's, so a run that reports numbers is also a correctness test.
+Seven benchmarks. Each checks every client's final state against the server's, so a run that reports numbers is also a correctness test.
 
 | Script | Question | Results |
 |---|---|---|
@@ -9,6 +9,8 @@ Five benchmarks. Each checks every client's final state against the server's, so
 | `storm.js` (`npm run bench:storm`) | When many clients reconnect at once, what reaches the origin through a shared cache (a CDN edge)? | [`storm-results.md`](storm-results.md), [`storm-results-k500.md`](storm-results-k500.md) |
 | `live.js` (`npm run bench:live`) | When many clients keep many resources current while the server commits transactions, what does it cost the origin, how soon does each client hold each transaction, and does any client see a state that never existed? | [`live-results.md`](live-results.md) |
 | `writes.js` (`npm run bench:writes`) | When writers change related resources, or one document, concurrently, how many changes go through, how many are retried, and are any lost or seen half done? | [`writes-results.md`](writes-results.md) |
+| `collab.js` (`npm run bench:collab`) | When editors type into one document at the same time, each seeing the others live, do all end with the same text, is any edit lost, and how soon does each edit reach the others? Against braid-text (diamond-types CRDT). | [`collab-results.md`](collab-results.md) |
+| `collections.js` (`npm run bench:collections`) | When a client reconnects to a collection whose members were added, removed and changed (names it does not know), what does catching up cost? Against REST, Braid, WebDAV sync-collection and JMAP. | [`collections-results.md`](collections-results.md) |
 
 Each script also writes a `.json` file with the raw numbers next to its `.md` report. Everything runs on one machine, over loopback with an emulated 40 ms round trip, so times show the relative cost of each approach, not production latency.
 
@@ -40,6 +42,14 @@ K clients (100 by default) keep 50 resources current while the server commits 10
 
 Writers transfer units between 20 accounts while readers check the total (plain HTTP with two conditional PUTs and an undo on failure, against one SYNC atomic write), and writers edit one text document concurrently (plain HTTP with If-Match, plain HTTP without a condition, and SYNC with merging). No Docker needed; a run takes about two minutes.
 
+## Collaborative editing
+
+10 and 20 editors each make 40 edits (insertions of new words, deletions, replacements; 40% of them near the start of the document, so they often meet) to one text document of 1600 code points, over a 40 ms round trip, while each sees the others' edits live. SYNC: a watch plus atomic changes with `"merge": "always"` and a `peer`, with the reference server keeping recent versions as differences. braid-text 0.6.6: its own simpleton client (`client/simpleton.js`, unmodified) and its server with the diamond-types CRDT, in memory. The text consists of unique code points, so the outcome is checked exactly. Medians of 3 runs per system, alternated. No Docker needed; a run takes about four minutes.
+
+## Collections
+
+A client holds a collection of 500 items and reconnects after 20 were added, 10 removed and 30 changed. Approaches: REST (the whole list; or the list of names and a conditional GET per item), Braid (model: the index and a GET with Parents per item), WebDAV sync-collection (model of RFC 6578, then a GET per changed item), JMAP (model of RFC 8620: changes and two gets in one request), and SYNC (one QUERY expanding the collection, with a collection that names its members' versions or one that lists names). Requests one at a time use HTTP/1.1 with 6 connections or HTTP/2 with one. No Docker needed; a run takes under a minute.
+
 ## Docker
 
 The storm and live benchmarks need Docker: nginx (`nginx:1.27-alpine`) and Varnish (`varnish:7.6`) as shared caches, and the Mercure hub for the Mercure rows. On macOS with colima, the repository must be under your home directory so the generated cache configurations can be mounted.
@@ -65,6 +75,8 @@ npm run bench:consistency
 npm run bench:storm
 npm run bench:live
 npm run bench:writes
+npm run bench:collab
+npm run bench:collections
 ```
 
 Run them one at a time on an otherwise idle machine: they measure time, and the clients, proxies and servers share the machine.

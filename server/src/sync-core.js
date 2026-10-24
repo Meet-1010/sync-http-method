@@ -58,6 +58,20 @@ function memoizedUpdate(store, resource, base, current, accept) {
   return update;
 }
 
+// The edits that turned one version of a text or binary resource into the next,
+// as they were made (splices with insertions as arrays of units), when the change
+// went through this server. Merging a change made from an older version follows
+// them instead of guessing the edits by comparing versions.
+const EDIT_ENTRIES = 20000;
+const edits = new WeakMap();
+function recordEdit(store, resource, from, to, splices) {
+  if (!edits.has(store)) edits.set(store, new Map());
+  remember(edits.get(store), `${resource}\n${versionKey(from)}\n${versionKey(to)}`, splices, EDIT_ENTRIES);
+}
+function recordedEdit(store, resource, from, to) {
+  return edits.get(store)?.get(`${resource}\n${versionKey(from)}\n${versionKey(to)}`);
+}
+
 // Records an update between two versions that is already known (a merge
 // produced it), so that it is not computed by comparing the versions.
 function rememberUpdate(store, resource, from, to, update) {
@@ -65,10 +79,10 @@ function rememberUpdate(store, resource, from, to, update) {
   remember(memos.get(store), `${resource}\n${versionKey(from)}\n${versionKey(to)}\nknown`, update);
 }
 
-function remember(memo, key, value) {
+function remember(memo, key, value, limit = MEMO_ENTRIES) {
   memo.delete(key);
   memo.set(key, value);
-  if (memo.size > MEMO_ENTRIES) memo.delete(memo.keys().next().value);
+  if (memo.size > limit) memo.delete(memo.keys().next().value);
 }
 
 // Store results are trusted data but must have the documented shape.
@@ -294,5 +308,5 @@ async function resolvePlanned(plans, { store = defaultStore, context = {}, accep
 
 module.exports = {
   computeResults, planResults, materializeAll, resolveLink, resolvePlanned,
-  defaultStore, MAX_RESOURCES, MAX_RESULTS, isPeer, rememberUpdate, membersOf, stats,
+  defaultStore, MAX_RESOURCES, MAX_RESULTS, isPeer, rememberUpdate, recordEdit, recordedEdit, membersOf, stats,
 };

@@ -472,7 +472,7 @@ class SyncClient {
       const u = buildUpdate({ type: held.type, data: held.value }, { type, data: c.value }, accept, { patchOnly: merge });
       wire[resource] = u.full ? { base: held.version, ...full } : { base: held.version, format: u.format, data: u.data };
     }
-    const body = JSON.stringify({ changes: wire, ...(merge ? { merge } : {}), ...(accept ? { accept } : {}), ...(this.peer ? { peer: this.peer } : {}) });
+    const body = JSON.stringify({ changes: wire, ...(merge ? { merge } : {}), ...(accept ? { accept } : {}), ...(this.peer ? { peer: this.peer } : {}), ...(this.options.compact ? { compact: true } : {}) });
     const key = idempotencyKey();
     const send = () => fetchImpl(base.toString(), {
       method: 'POST',
@@ -494,7 +494,11 @@ class SyncClient {
     }
     const rebased = [];
     const overlapped = [];
-    for (const [resource, result] of Object.entries(out.results)) {
+    for (const [resource, received] of Object.entries(out.results)) {
+      // A compact result (status 200 left out, the update's format implied) in full.
+      const result = received.status === undefined ? { status: 200, ...received } : received;
+      if (result.update && !result.update.format && !result.update.type) result.update = { ...result.update, format: this.impliedFormat(mine[resource].type) };
+      out.results[resource] = result;
       if (result.rebased) rebased.push(resource);
       if (result.overlapped) overlapped.push(resource);
       if (wire[resource].delete) { this.entries.delete(resource); continue; }
@@ -519,16 +523,20 @@ class SyncClient {
     return JSON.stringify([held, accept, recover !== false, !!links, result || 'json', !!consistent, expand || null]);
   }
 
+  // The patch format a compact result leaves implied for a media type: the first
+  // one this client accepts that applies to it.
+  impliedFormat(type) {
+    const list = this.options.accept?.length ? this.options.accept.map(a => a.toLowerCase()) : [JSON_PATCH, SPLICE];
+    const applies = isJsonMediaType(type || 'application/json') ? [JSON_PATCH, MERGE_PATCH] : [SPLICE];
+    return list.find(f => applies.includes(f));
+  }
+
   // A compact result (Section 5.1) with its status and patch format filled in: the
   // format is the first one this client accepts that applies to the media type held.
   expandCompact(result, heldType) {
     if (result.status !== undefined || !('to' in result)) return result;
     const out = { status: 200, ...result };
-    const implied = type => {
-      const list = this.options.accept?.length ? this.options.accept.map(a => a.toLowerCase()) : [JSON_PATCH, SPLICE];
-      const applies = isJsonMediaType(type || 'application/json') ? [JSON_PATCH, MERGE_PATCH] : [SPLICE];
-      return list.find(f => applies.includes(f));
-    };
+    const implied = type => this.impliedFormat(type);
     if (out.updates) {
       // Each step's format follows the media type it applies to.
       let type = heldType;
