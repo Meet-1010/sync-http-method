@@ -169,6 +169,11 @@ const pause = (ms, signal) => new Promise(resolve => {
 const CHANGES_TYPE = 'application/sync-changes+json';
 // Stands for "the client's own copy" when applying the update a rebased write returns.
 const MINE = '\u0000mine';
+// The formats a server assumes when a request has no accept list (Section 4.2):
+// a client that can apply them all need not send one.
+const DEFAULT_ACCEPT = [MERGE_PATCH, JSON_PATCH, SPLICE];
+const sameList = (a, b) => Array.isArray(a) && a.length === b.length && a.every((x, i) => String(x).toLowerCase() === b[i]);
+
 // Names per request when asking for members by name.
 const MAX_NAMES = 1000;
 const isResourceName = k => /^\/(?!\/)(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2})*$/.test(k);
@@ -194,7 +199,7 @@ class SyncClient {
     this.url = url;
     // A resource without a result is unchanged: the client does not need a 304 for
     // it; and it knows the media types it holds, so results can leave formats implied.
-    this.options = { accept: [MERGE_PATCH, JSON_PATCH, SPLICE], unchanged: false, compact: true, ...options };
+    this.options = { accept: DEFAULT_ACCEPT, unchanged: false, compact: true, ...options };
     this.entries = new Map(); // resource -> { version, type, value }
     this.nextUri = null; // { uri, key }: see sync()
     // Sent with watches and writes, so the server does not stream this client's own
@@ -327,7 +332,8 @@ class SyncClient {
     const fetchImpl = this.options.fetch ?? globalThis.fetch;
     const base = new URL(this.url, globalThis.location?.href);
     const baselines = Object.fromEntries(list.map(r => [r, this.entries.get(r)?.version ?? null]));
-    const { accept, recover, links, headers } = this.options;
+    const { recover, links, headers } = this.options;
+    const accept = this.acceptToSend();
     const payload = { baselines, watch: true };
     if (this.peer) payload.peer = this.peer;
     if (accept) payload.accept = accept;
@@ -470,9 +476,14 @@ class SyncClient {
       if (!held) { wire[resource] = { base: null, ...full }; continue; }
       // A change the server may have to merge must be a patch, even if the whole value is smaller.
       const u = buildUpdate({ type: held.type, data: held.value }, { type, data: c.value }, accept, { patchOnly: merge });
-      wire[resource] = u.full ? { base: held.version, ...full } : { base: held.version, format: u.format, data: u.data };
+      if (u.full) { wire[resource] = { base: held.version, ...full }; continue; }
+      // Compact: a format the server would infer, and a splice's usual unit, are left out.
+      const implied = this.options.compact && u.format === this.impliedFormat(held.type);
+      const data = implied && u.format === SPLICE && u.data.unit === (typeof held.value === 'string' ? 'codepoint' : 'byte') ? { splices: u.data.splices } : u.data;
+      wire[resource] = implied ? { base: held.version, data } : { base: held.version, format: u.format, data };
     }
-    const body = JSON.stringify({ changes: wire, ...(merge ? { merge } : {}), ...(accept ? { accept } : {}), ...(this.peer ? { peer: this.peer } : {}), ...(this.options.compact ? { compact: true } : {}) });
+    const sent = this.acceptToSend();
+    const body = JSON.stringify({ changes: wire, ...(merge ? { merge } : {}), ...(sent ? { accept: sent } : {}), ...(this.peer ? { peer: this.peer } : {}), ...(this.options.compact ? { compact: true } : {}) });
     const key = idempotencyKey();
     const send = () => fetchImpl(base.toString(), {
       method: 'POST',
@@ -526,9 +537,14 @@ class SyncClient {
   // The patch format a compact result leaves implied for a media type: the first
   // one this client accepts that applies to it.
   impliedFormat(type) {
-    const list = this.options.accept?.length ? this.options.accept.map(a => a.toLowerCase()) : [JSON_PATCH, SPLICE];
+    const list = this.options.accept?.length ? this.options.accept.map(a => a.toLowerCase()) : DEFAULT_ACCEPT;
     const applies = isJsonMediaType(type || 'application/json') ? [JSON_PATCH, MERGE_PATCH] : [SPLICE];
     return list.find(f => applies.includes(f));
+  }
+
+  // The accept list to send: none when it is the default one.
+  acceptToSend() {
+    return sameList(this.options.accept, DEFAULT_ACCEPT) ? undefined : this.options.accept;
   }
 
   // A compact result (Section 5.1) with its status and patch format filled in: the
@@ -608,7 +624,7 @@ class SyncClient {
     const request = (names, overrides = {}) => {
       const baselines = {};
       for (const r of names) baselines[r] = this.entries.get(r)?.version ?? null;
-      return syncFetch(this.url, baselines, { ...this.options, ...overrides, consistent, signal, expand: overrides.expand === undefined ? expand : overrides.expand });
+      return syncFetch(this.url, baselines, { ...this.options, accept: this.acceptToSend(), ...overrides, consistent, signal, expand: overrides.expand === undefined ? expand : overrides.expand });
     };
 
     // First round: the next URI if this client holds exactly what it was issued

@@ -64,7 +64,15 @@ function impliedFormat(accept, mediaType) {
   return list.find(f => applies.includes(f));
 }
 
-// compact: { accept } leaves out "status": 200, and the patch format when implied.
+// A splice document without its unit, when the unit is the one the media type implies.
+function withoutDefaultUnit(data, mediaType) {
+  if (!data || typeof data !== 'object' || data.unit !== (isTextType(mediaType) ? 'codepoint' : 'byte')) return data;
+  const { unit, ...rest } = data;
+  return rest;
+}
+
+// compact: { accept } leaves out "status": 200, the patch format when implied, and a
+// splice's unit when the media type implies it.
 function wireResult(r, compact = null) {
   if (r.status !== 200) return r.status === 304 ? { status: 304, to: r.to } : { status: r.status };
   const out = compact ? { from: r.from, to: r.to } : { status: 200, from: r.from, to: r.to };
@@ -80,7 +88,7 @@ function wireResult(r, compact = null) {
   if (r.format) { if (!compact || r.format !== impliedFormat(compact.accept, r.mediaType)) out.format = r.format; }
   else out.type = r.type;
   if (r.href) out.href = r.href;
-  else if (r.patch !== undefined) out.data = r.patch;
+  else if (r.patch !== undefined) out.data = compact && r.format === SPLICE ? withoutDefaultUnit(r.patch, r.mediaType) : r.patch;
   else if (isJsonType(r.type)) out.data = r.full.data;
   else if (isTextType(r.type)) out.data = representationBytes({ type: r.type, data: r.full.data }).toString('utf8');
   else { out.encoding = 'base64'; out.data = representationBytes({ type: r.type, data: r.full.data }).toString('base64'); }
@@ -141,4 +149,4 @@ function encodeMultipart(results) {
   return { body: Buffer.concat(chunks), contentType: `${MULTIPART}; boundary="${boundary}"` };
 }
 
-module.exports = { JSON_RESULT, MULTIPART, impliedFormat, negotiate, acceptsExactly, encodeJson, encodeMultipart, chooseBoundary, sfString, parseAccept };
+module.exports = { JSON_RESULT, MULTIPART, impliedFormat, withoutDefaultUnit, negotiate, acceptsExactly, encodeJson, encodeMultipart, chooseBoundary, sfString, parseAccept };

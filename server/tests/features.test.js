@@ -94,7 +94,7 @@ describe('Versions as sets of identifiers', () => {
 
   test('A set baseline is recognized regardless of order, and from is canonical', async () => {
     const r = json(await query(srv.url, { baselines: { '/doc': ['b1', 'a2'] } }));
-    expect(r.results['/doc']).toMatchObject({ status: 200, from: ['a2', 'b1'], to: 'c1', format: 'application/json-patch+json' });
+    expect(r.results['/doc']).toMatchObject({ status: 200, from: ['a2', 'b1'], to: 'c1', format: 'application/merge-patch+json' });
   });
 
   test('A single identifier and a one-element array are the same version', async () => {
@@ -324,7 +324,7 @@ describe('multipart/mixed results', () => {
     const raw = Buffer.from(r.bytes);
     expect(raw.includes(Buffer.from(bin))).toBe(true);
     const { results } = parseMultipartResults(r.bytes, r.headers.get('content-type'));
-    expect(results['/a']).toMatchObject({ status: 200, from: 'a1', to: 'a2', format: 'application/json-patch+json' });
+    expect(results['/a']).toMatchObject({ status: 200, from: 'a1', to: 'a2', format: 'application/merge-patch+json' });
     expect(results['/t']).toMatchObject({ status: 200, from: null, to: 't1', type: 'text/plain', value: lines(30) });
     expect(Buffer.from(results['/bin'].value).equals(Buffer.from(bin))).toBe(true);
     expect(results['/same']).toEqual({ status: 304, to: 's1' });
@@ -1669,7 +1669,7 @@ describe('Collections (expand)', () => {
     const accept = ['application/merge-patch+json', 'application/json-patch+json', 'application/sync-splice+json'];
     const r = json(await query(srv.url, { baselines: { '/todos/1': 'a1', '/todos/2': 'b1', '/t': 't1', '/new': null, '/todos/3': null }, accept, compact: true }));
     expect(r.results['/todos/1']).toEqual({ from: 'a1', to: 'a2', data: { done: true } }); // merge patch: first JSON format accepted
-    expect(r.results['/t']).toEqual({ from: 't1', to: 't2', data: expect.objectContaining({ unit: 'codepoint' }) }); // splice: the format for text
+    expect(r.results['/t']).toEqual({ from: 't1', to: 't2', data: { splices: expect.any(Array) } }); // splice: the format for text, and its unit, are implied
     expect(r.results['/todos/2']).toEqual({ status: 304, to: 'b1' });
     expect(r.results['/todos/3']).toEqual({ status: 404 });
     // A format that is not the implied one is named.
@@ -1683,7 +1683,7 @@ describe('Collections (expand)', () => {
     expect(json(full).results['/todos/1']).toEqual({ from: null, to: 'a2', type: 'application/json', data: item('one', { done: true }) });
     store.addVersion('/todos/1', 'a3', item('one', { done: false }));
     const next = parseSfStrings(full.headers.get('sync-next'))[0];
-    expect((await (await fetch(new URL(next, srv.base))).json()).results['/todos/1']).toEqual({ from: 'a2', to: 'a3', data: [{ op: 'replace', path: '/done', value: false }] });
+    expect((await (await fetch(new URL(next, srv.base))).json()).results['/todos/1']).toEqual({ from: 'a2', to: 'a3', data: { done: false } }); // Merge Patch, the first default format
   });
 
   test('A collection may also be an object whose member names are resource names; other values have no members', async () => {
@@ -1880,7 +1880,7 @@ describe('History ("history": true)', () => {
   test('A version whose patch would not be smaller, or whose media type changed, is a full step', async () => {
     store.addVersion('/a', 'a5', 'now text\n', 'text/plain');
     const res = json(await query(srv.url, { baselines: { '/a': 'a3' }, history: true, compact: true })).results['/a'];
-    expect(res.updates[0]).toEqual({ from: 'a3', to: 'a4', data: expect.any(Array) }); // compact: the format is implied
+    expect(res.updates[0]).toEqual({ from: 'a3', to: 'a4', data: { n: 4 } }); // compact: the format (here Merge Patch) is implied
     expect(res.updates[1]).toEqual({ from: null, to: 'a5', type: 'text/plain', data: 'now text\n' });
   });
 
@@ -2049,7 +2049,8 @@ describe('Atomic writes (application/sync-changes+json)', () => {
     const out = await client.write({ '/tiny': { value: tiny.replace('line three', 'line 3') } }, { merge: true });
     expect(out.rebased).toEqual(['/tiny']);
     // The client sends a patch (what merging needs), not the smaller whole value.
-    expect(sent[0].changes['/tiny']).toMatchObject({ base: 'y1', format: 'application/sync-splice+json' });
+    expect(sent[0].changes['/tiny']).toMatchObject({ base: 'y1', data: { splices: expect.any(Array) } }); // compact: the splice format is implied
+    expect(sent[0].changes['/tiny']).not.toHaveProperty('type');
     expect(store.getCurrent('/tiny').data).toBe('LINE ONE\nline two\nline 3\n');
     expect(client.get('/tiny')).toBe(store.getCurrent('/tiny').data);
   });
@@ -2409,9 +2410,30 @@ describe('merge: "always"', () => {
     store.addVersion('/c', 'c2', 'ONE two three four five six seven\n' + 'one two three four five six seven\n'.repeat(3), 'text/plain');
     const res = await post({ changes: { '/c': { base: 'c1', ...splice('codepoint', [[8, 5, 'THREE']]) }, '/n': { base: null, type: 'application/json', data: 1 } }, merge: 'always', compact: true });
     const { results } = await res.json();
-    expect(results['/c']).toEqual({ from: 'c1', to: expect.any(String), rebased: true, update: { data: { unit: 'codepoint', splices: [[0, 3, 'ONE']] } } });
+    expect(results['/c']).toEqual({ from: 'c1', to: expect.any(String), rebased: true, update: { data: { splices: [[0, 3, 'ONE']] } } });
     expect(results['/n']).toEqual({ from: null, to: expect.any(String) });
     expect((await post({ changes: { '/n': { base: 'x', delete: true } }, compact: 'yes' })).status).toBe(422);
+  });
+
+  test('A change may leave its format implied: Merge Patch for JSON, a splice (with its unit implied) for text', async () => {
+    store.addVersion('/j', 'j1', { a: 1, b: 2 });
+    store.addVersion('/x', 'x1', 'hello world\n', 'text/plain');
+    store.addVersion('/bin', 'b1', Buffer.from([1, 2, 3, 4]), 'application/octet-stream');
+    const res = await post({ changes: {
+      '/j': { base: 'j1', data: { b: 3 } },
+      '/x': { base: 'x1', data: { splices: [[0, 5, 'HELLO']] } },
+      '/bin': { base: 'b1', data: { splices: [[1, 1, Buffer.from([9]).toString('base64')]] } },
+    } });
+    expect(res.status).toBe(200);
+    expect(store.getCurrent('/j').data).toEqual({ a: 1, b: 3 });
+    expect(store.getCurrent('/x').data).toBe('HELLO world\n');
+    expect([...store.getCurrent('/bin').data]).toEqual([1, 9, 3, 4]);
+    // With an accept list that has no format for the media type, the change is refused.
+    const refused = await post({ changes: { '/x': { base: store.getCurrent('/x').version, data: { splices: [] } } }, accept: ['application/json-patch+json'] });
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).results['/x']).toMatchObject({ status: 422 });
+    // A change with neither data nor format, type or delete is invalid.
+    expect((await post({ changes: { '/j': { base: 'j1' } } })).status).toBe(422);
   });
 
   test('Edits composed in sequence do what applying them one after the other does', () => {

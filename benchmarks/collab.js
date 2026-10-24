@@ -243,7 +243,8 @@ function syncEditors(port, run, dispatcher, counters) {
 
     async function write() {
       const sent = local;
-      const changes = { [DOC]: { base: held.version, format: SPLICE, data: editTextSplices(held.text, sent) } };
+      // Compact, as SyncClient sends it: the splice format and its unit are implied for text.
+      const changes = { [DOC]: { base: held.version, data: { splices: editTextSplices(held.text, sent).splices } } };
       const out = await (await f('POST', { changes, merge: 'always', peer, compact: true }, 'application/sync-result+json', controller.signal)).json();
       const r = out.results[DOC];
       if (statusOf(r) !== 200) throw new Error(`write ${r.status} ${r.reason || ''}`);

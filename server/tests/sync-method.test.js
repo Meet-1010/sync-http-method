@@ -240,11 +240,15 @@ describe('Sync-Baseline header', () => {
 // ─── Patch formats ───────────────────────────────────────────────────────────
 
 describe('Patch formats', () => {
-  test('Defaults to JSON Patch (RFC 6902)', async () => {
+  test('Without an accept list, the smallest of the formats the document names: here JSON Merge Patch', async () => {
     const res = await sync({ baselines: { '/doc': 'v1' } });
     const r = res.body.results['/doc'];
-    expect(r.format).toBe(JSON_PATCH);
-    for (const op of r.data) expect(['add', 'remove', 'replace', 'move', 'copy', 'test']).toContain(op.op);
+    expect(r.format).toBe('application/merge-patch+json');
+    expect(typeof r.data).toBe('object');
+    // Asked for JSON Patch only, the client gets JSON Patch.
+    const only = (await sync({ baselines: { '/doc': 'v1' }, accept: [JSON_PATCH] })).body.results['/doc'];
+    expect(only.format).toBe(JSON_PATCH);
+    for (const op of only.data) expect(['add', 'remove', 'replace', 'move', 'copy', 'test']).toContain(op.op);
   });
 
   test('Honours JSON Merge Patch (RFC 7396) when requested', async () => {

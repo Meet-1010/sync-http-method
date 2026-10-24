@@ -38,6 +38,7 @@ const { delta, applyUpdate, FORMATS } = require('./lib/updates');
 const { MERCURE_URL, MERCURE_PUBLISHER_KEY, mercureToken, mercureAvailable } = require('./lib/mercure');
 
 const K = Number(process.env.K || 100);
+const RUNS = Number(process.env.RUNS || 3);
 const N = 50;
 const R = 10;
 const COMMIT_EVERY_MS = 300;
@@ -278,7 +279,7 @@ const VARIANTS = [
 // ── One variant (in its own process) ─────────────────────────────────────────
 
 function startOrigin() {
-  const child = fork(path.join(__dirname, 'live', 'origin.js'), [], { env: { ...process.env, N: String(N), LINK_SECRET } });
+  const child = fork(path.join(__dirname, 'live', 'origin.js'), [], { env: { ...process.env, N: String(N), LINK_SECRET }, execArgv: process.env.PROF ? ['--cpu-prof', `--cpu-prof-dir=${process.env.PROF}`] : [] });
   process.on('exit', () => child.kill());
   const waiting = [];
   child.on('message', m => { if (!m.port) waiting.shift()(m); });
@@ -287,7 +288,7 @@ function startOrigin() {
     port: m.port,
     stats: async () => (await ask('stats')).stats,
     commit: async r => (await ask({ commit: r })).at,
-    stop: () => child.kill(),
+    stop: () => (process.env.PROF ? child.send('exit') : child.kill()),
   })));
 }
 
@@ -394,14 +395,23 @@ async function main() {
   const scenarios = [];
   for (const scenario of SCENARIOS) {
     if (process.env.SCENARIO && process.env.SCENARIO !== scenario.key) continue;
-    const rows = [];
-    for (const variant of VARIANTS) {
-      if (variant[2] === 'hub' && !hub) continue;
-      if (process.env.ONLY && !process.env.ONLY.split(',').includes(variant[1])) continue;
-      await edge.waitForPorts();
-      console.log(`${scenario.key} |`);
-      rows.push(await runVariantProcess(variant, scenario, `${Date.now().toString(36)}-${scenario.key}-${variant[1]}`));
+    const variants = VARIANTS.filter(v => (v[2] !== 'hub' || hub) && (!process.env.ONLY || process.env.ONLY.split(',').includes(v[1])));
+    const runs = new Map(variants.map(v => [v[1], []]));
+    // Every variant runs RUNS times, the order reversed every other round, and the
+    // median of each time and CPU figure is reported: CPU time on this machine
+    // varies from run to run (efficiency and performance cores).
+    for (let k = 0; k < RUNS; k++) {
+      for (const variant of k % 2 ? [...variants].reverse() : variants) {
+        await edge.waitForPorts();
+        console.log(`${scenario.key} run ${k + 1} |`);
+        runs.get(variant[1]).push(await runVariantProcess(variant, scenario, `${Date.now().toString(36)}-${scenario.key}-${variant[1]}-${k}`));
+      }
     }
+    const median = xs => { const v = xs.filter(x => x !== null && x !== undefined).sort((a, b) => a - b); return v.length ? v[Math.floor((v.length - 1) / 2)] : null; };
+    const rows = variants.map(v => {
+      const rs = runs.get(v[1]);
+      return { ...rs[0], runs: rs.length, p50: median(rs.map(r => r.p50)), p95: median(rs.map(r => r.p95)), originCpuMs: median(rs.map(r => r.originCpuMs)), torn: Math.max(...rs.map(r => r.torn)), observations: rs[rs.indexOf(rs.reduce((a, b) => (b.torn > a.torn ? b : a)))].observations, connectRetries: rs.reduce((n, r) => n + (r.connectRetries || 0), 0) };
+    });
     scenarios.push({ scenario: scenario.key, name: scenario.name, rows });
   }
   fs.rmSync(CONF, { force: true });
@@ -414,7 +424,7 @@ function report(scenarios) {
   const perCommit = changedIn.slice(1).reduce((n, c) => n + c.length, 0) / R;
   let md = `# Live updates for many clients\n\n`;
   md += `**Run at:** ${new Date().toISOString()} on Node ${process.version}\n\n`;
-  md += `${K} clients hold the current versions of ${N} resources (about 20 KB each) and keep them current while the server commits ${R} transactions, one every ${COMMIT_EVERY_MS} ms, each changing about ${perCommit.toFixed(1)} resources together. Every client reaches the server over a ${RTT_MS} ms round trip. With links, SYNC clients go through Varnish 7.6 acting as a shared cache (streams pass through; immutable updates are cached, and concurrent requests for one are coalesced); the other approaches have nothing to cache and reach the server directly. Every variant runs in a fresh client process with a fresh origin. After every update a client applies, its view is checked against the committed states; every client's final state is checked against the server's.\n\n`;
+  md += `${K} clients hold the current versions of ${N} resources (about 20 KB each) and keep them current while the server commits ${R} transactions, one every ${COMMIT_EVERY_MS} ms, each changing about ${perCommit.toFixed(1)} resources together. Every client reaches the server over a ${RTT_MS} ms round trip. With links, SYNC clients go through Varnish 7.6 acting as a shared cache (streams pass through; immutable updates are cached, and concurrent requests for one are coalesced); the other approaches have nothing to cache and reach the server directly. Every variant runs in a fresh client process with a fresh origin, ${RUNS} times (in alternating order); times and CPU are medians, torn views the worst run. After every update a client applies, its view is checked against the committed states; every client's final state is checked against the server's.\n\n`;
   for (const sc of scenarios) {
     md += `## ${sc.name}\n\n`;
     md += `| Approach | Origin bytes (KB) | Origin requests | Origin CPU (ms) | Client bytes (KB) | Client requests | Time until a client holds a whole transaction, p50 / p95 (ms) | Torn views |\n|---|---|---|---|---|---|---|---|\n`;

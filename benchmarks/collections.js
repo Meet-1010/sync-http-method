@@ -251,11 +251,12 @@ function h2(port, profile, counter) {
 // ── Clients: each returns the items it ends with (name -> data) ──────────────
 
 // What SyncClient sends by default: its patch formats, and compact results without unchanged ones.
-const SYNC_CLIENT = { accept: ['application/merge-patch+json', 'application/json-patch+json', 'application/sync-splice+json'], unchanged: false, compact: true };
+const SYNC_CLIENT = { unchanged: false, compact: true }; // the default accept list is not sent
+const IMPLIED_JSON = 'application/merge-patch+json'; // the first JSON format in the default list
 const compactResult = (res, heldJson = true) => {
   if (res.status !== undefined) return res;
   const out = { status: 200, ...res };
-  if (out.from && !out.format && !out.type) out.format = heldJson ? SYNC_CLIENT.accept[0] : 'application/sync-splice+json';
+  if (out.from && !out.format && !out.type) out.format = heldJson ? IMPLIED_JSON : 'application/sync-splice+json';
   return out;
 };
 

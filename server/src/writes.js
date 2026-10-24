@@ -4,12 +4,12 @@ const crypto = require('crypto');
 const jsonpatch = require('fast-json-patch');
 const { isVersion, canonical, sameVersion } = require('./versions');
 const {
-  JSON_PATCH, MERGE_PATCH, SPLICE, PATCH_FORMATS, DEFAULT_ACCEPT, essence, isJsonType, isTextType, buildUpdate, representationBytes,
+  JSON_PATCH, MERGE_PATCH, SPLICE, PATCH_FORMATS, DEFAULT_ACCEPT, acceptOf, essence, isJsonType, isTextType, buildUpdate, representationBytes,
 } = require('../../shared/formats');
 const { base64Encode, base64Decode } = require('../../shared/media');
 const { applyMergePatch, applySplice } = require('../../client/src/apply');
 const { rebase, mergeAlways, clientEdit, unitsOf, wireSplices } = require('./rebase');
-const { JSON_RESULT, impliedFormat } = require('./encode');
+const { JSON_RESULT, impliedFormat, withoutDefaultUnit } = require('./encode');
 const { MAX_RESOURCES, isPeer, rememberUpdate, recordEdit, recordedEdit } = require('./sync-core');
 
 // Atomic changes to several resources (application/sync-changes+json, sent with POST):
@@ -68,7 +68,9 @@ function validate(request, isResourceName) {
       return `base for ${name} must be null or a version`;
     }
     const kinds = ['format' in c, 'type' in c, c.delete === true].filter(Boolean).length;
-    if (kinds !== 1) return `Change for ${name} must have exactly one of format (a patch), type (a representation), or delete`;
+    // A patch may leave its format implied (Section 7.1): data without format or type.
+    const implied = kinds === 0 && 'data' in c && c.base !== null;
+    if (kinds !== 1 && !implied) return `Change for ${name} must have exactly one of format (a patch), type (a representation), or delete`;
     if (c.delete === true && c.base === null) return `Cannot delete ${name} without a base`;
     if ('format' in c && (!PATCH_FORMATS.includes(String(c.format).toLowerCase()) || !('data' in c))) return `Change for ${name}: unsupported patch format or no data`;
     if ('format' in c && c.base === null) return `A patch for ${name} needs a base`;
@@ -147,6 +149,19 @@ async function chainOf(store, resource, base, current, context) {
 }
 
 // The edit a splice patch makes to `rep`, as unit splices in wire form, or null.
+// The patch a change carries, with what a compact change leaves implied filled in:
+// its format (the first accepted for the media type of the version it applies to)
+// and a splice's unit (code points for text, octets otherwise).
+function patchOf(c, rep, accept) {
+  if ('type' in c || c.delete === true) return { format: null, data: c.data };
+  const format = c.format ? c.format.toLowerCase() : impliedFormat(accept, rep.type);
+  let data = c.data;
+  if (format === SPLICE && data && typeof data === 'object' && !Array.isArray(data) && data.unit === undefined) {
+    data = { ...data, unit: isTextType(rep.type) ? 'codepoint' : 'byte' };
+  }
+  return { format, data };
+}
+
 function editOfPatch(rep, patch) {
   if (isJsonType(rep.type)) return null;
   const text = isTextType(rep.type) && patch.unit === 'codepoint';
@@ -158,7 +173,7 @@ function editOfPatch(rep, patch) {
 async function plan(request, { store, context, newVersion }) {
   // 'parts': merge changes to different parts, conflicts otherwise; 'always': never conflict.
   const mode = request.merge === 'always' ? 'always' : request.merge === true ? 'parts' : null;
-  const accept = request.accept && request.accept.map(a => a.toLowerCase());
+  const accept = acceptOf(request.accept);
   const names = Object.keys(request.changes);
   const reads = await Promise.all(names.map(r => store.getCurrent(r, context)));
   const results = Object.create(null);
@@ -171,7 +186,6 @@ async function plan(request, { store, context, newVersion }) {
 
   for (const [k, resource] of names.entries()) {
     const c = request.changes[resource];
-    const format = c.format && c.format.toLowerCase();
     const current = reads[k];
     const base = c.base === null ? null : canonical(c.base);
 
@@ -194,16 +208,18 @@ async function plan(request, { store, context, newVersion }) {
         results[resource] = { status: 200, from: base };
         continue;
       }
+      const { format, data } = patchOf(c, cur, accept);
+      if (format === undefined) { fail(resource, { status: 422, reason: `no accepted patch format applies to ${cur.type}` }); continue; }
       let rep;
       try {
-        rep = format ? { type: cur.type, data: applyPatch(format, cur, c.data) } : { type: c.type, data: representationOf(c) };
+        rep = format ? { type: cur.type, data: applyPatch(format, cur, data) } : { type: c.type, data: representationOf(c) };
       } catch (e) { fail(resource, { status: 422, reason: e.message }); continue; }
       const version = newVersion(resource);
       entries.push({ resource, expect: now, version, type: rep.type, data: rep.data });
       results[resource] = { status: 200, from: base, to: version };
       // A splice patch is the edit as made, and the update for watchers at `now`.
-      const edit = format === SPLICE ? editOfPatch(cur, c.data) : null;
-      if (edit) { edits.push([resource, now, version, edit]); updates.push([resource, now, version, c.data]); }
+      const edit = format === SPLICE ? editOfPatch(cur, data) : null;
+      if (edit) { edits.push([resource, now, version, edit]); updates.push([resource, now, version, data]); }
       continue;
     }
 
@@ -217,12 +233,16 @@ async function plan(request, { store, context, newVersion }) {
       continue;
     }
     const baseRep = await store.getVersion(resource, base, context);
+    const b = baseRep && { ...baseRep, type: baseRep.type || 'application/json' };
+    // A patch's implied format follows the version it was made from (or, if that is
+    // no longer kept, the current one).
+    const { format, data: patchData } = patchOf(c, b || cur, accept);
+    if (format === undefined) { fail(resource, { status: 422, reason: `no accepted patch format applies to ${(b || cur).type}` }); continue; }
     let full;
     try { full = format ? null : { type: c.type, data: representationOf(c) }; } catch (e) { fail(resource, { status: 422, reason: e.message }); continue; }
     if (!baseRep && !(mode === 'always' && full)) { fail(resource, { status: 409, current: now, reason: 'the base version is no longer kept' }); continue; }
-    const b = baseRep && { ...baseRep, type: baseRep.type || 'application/json' };
     let mine;
-    try { mine = full || { type: b.type, data: applyPatch(format, b, c.data) }; } catch (e) { fail(resource, { status: 422, reason: e.message }); continue; }
+    try { mine = full || { type: b.type, data: applyPatch(format, b, patchData) }; } catch (e) { fail(resource, { status: 422, reason: e.message }); continue; }
     // merge: "always" with a representation that cannot be merged (its base is no
     // longer kept, or the media type changed on either side): the client's wins.
     if (mode === 'always' && (!b || essence(mine.type) !== essence(b.type) || essence(mine.type) !== essence(cur.type))) {
@@ -232,7 +252,7 @@ async function plan(request, { store, context, newVersion }) {
       continue;
     }
     let patchFormat = format;
-    let patch = c.data;
+    let patch = patchData;
     if (full) {
       // A full representation from an older version: the change is from its base to it.
       if (essence(mine.type) !== essence(b.type)) { fail(resource, { status: 409, current: now, reason: 'the media type changed since the base' }); continue; }
@@ -255,16 +275,18 @@ async function plan(request, { store, context, newVersion }) {
 
 const respondWith = (status, results) => ({ status, headers: { 'Content-Type': JSON_RESULT }, body: Buffer.from(JSON.stringify({ results })) });
 
-// With "compact": true (Section 7.2), status 200 is left out, and so is an update's
-// format when it is the first accepted format for the resource's media type.
+// With "compact": true (Section 7.2), status 200 is left out, and so are an update's
+// format when it is the first accepted format for the resource's media type and a
+// splice's unit when it is the one for that media type.
 function compactResults(results, accept, mediaTypes) {
   const out = Object.create(null);
   for (const [resource, r] of Object.entries(results)) {
     if (r.status !== 200) { out[resource] = r; continue; }
     const { status, ...rest } = r;
-    if (rest.update?.format && rest.update.format === impliedFormat(accept, mediaTypes.get(resource))) {
+    const type = mediaTypes.get(resource);
+    if (rest.update?.format && rest.update.format === impliedFormat(accept, type)) {
       const { format, ...update } = rest.update;
-      rest.update = update;
+      rest.update = format === SPLICE ? { ...update, data: withoutDefaultUnit(update.data, type) } : update;
     }
     out[resource] = rest;
   }
@@ -294,7 +316,7 @@ async function resolveWrite(bodyStr, { store, context, newVersion = defaultVersi
       // Watchers that held the previous version receive the merge's own update.
       for (const [resource, from, to, splices] of updates) rememberUpdate(store, resource, from, to, { format: SPLICE, data: splices });
       for (const [resource, from, to, splices] of edits) recordEdit(store, resource, from, to, splices);
-      const sent = request.compact === true ? compactResults(results, request.accept && request.accept.map(a => a.toLowerCase()), mediaTypes) : results;
+      const sent = request.compact === true ? compactResults(results, acceptOf(request.accept), mediaTypes) : results;
       return { ...respondWith(200, sent), applied: { peer: request.peer, results } };
     }
     // Another write landed between reading and writing: plan again from the new

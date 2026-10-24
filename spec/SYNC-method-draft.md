@@ -130,7 +130,7 @@ Accept: application/sync-result+json
 ```
 
 - `baselines` (REQUIRED): an object whose member names are resource names and whose values are versions or `null`. The member names are the set of resources requested.
-- `accept` (OPTIONAL): an array of the patch media types the client can apply, in decreasing preference (Section 4.5). The default is `["application/json-patch+json", "application/sync-splice+json"]`. Unrecognized values MUST be ignored.
+- `accept` (OPTIONAL): an array of the patch media types the client can apply, in decreasing preference (Section 4.5). The default is `["application/merge-patch+json", "application/json-patch+json", "application/sync-splice+json"]`, the formats this document names; a client that can apply them all need not send the member. Unrecognized values MUST be ignored.
 - `recover` (OPTIONAL, boolean, default `true`): the behavior for baselines the server does not retain (Section 4.4).
 - `consistent` (OPTIONAL, boolean, default `false`): requests a consistent snapshot (Section 4.7).
 - `links` (OPTIONAL, boolean, default `false`): allows the server to return links instead of inline content (Section 4.8).
@@ -309,7 +309,7 @@ The server selects a result format by proactive negotiation on `Accept` ([RFC911
 
 For status `200`: `from` is the patch's baseline, or `null` for a full representation; `to` is the version after the update; `format` is the patch media type (patches only); `type` is the resource's media type (full representations only). The content is in `data`, or is replaced by `href` (Section 4.8). For full representations, `data` is the JSON value for JSON types, a string for text types, and for other types the base64 encoding ([RFC4648], Section 4) of the octets with `"encoding": "base64"`. For status `304`, `to` is the current version.
 
-When the request has `"compact": true`, a result with status `200` omits `status`, and a patch omits `format` when it is the first format in the request's `accept` list (or its default) that applies to the resource's media type: a JSON patch format for JSON types, `application/sync-splice+json` for others. A client knows the media type of the version a patch applies to, and so the format. A result with `to` and without `status` has status `200`.
+When the request has `"compact": true`, a result with status `200` omits `status`, a patch omits `format` when it is the first format in the request's `accept` list (or its default) that applies to the resource's media type (a JSON patch format for JSON types, `application/sync-splice+json` for others), and a splice document omits `unit` when the media type implies it (Section 6). A client knows the media type of the version a patch applies to, and so the format. A result with `to` and without `status` has status `200`.
 
 ### 5.2. Multipart (`multipart/mixed`)
 
@@ -340,7 +340,7 @@ A splice document describes replacements of ranges of a representation:
   "splices": [[120, 4, "SYNC"], [300, 0, "new line\n"]] }
 ```
 
-- `unit`: `"codepoint"` or `"byte"`.
+- `unit` (OPTIONAL): `"codepoint"` or `"byte"`. If absent, it is `"codepoint"` when the representation's media type is a text type, and `"byte"` otherwise.
   - `"codepoint"` applies to representations that are valid UTF-8. Positions count Unicode scalar values of the decoded text, and each insertion is a JSON string.
   - `"byte"` applies to any representation. Positions count octets, and each insertion is the base64 encoding ([RFC4648], Section 4) of the octets to insert.
 - `splices`: an array of `[start, deleteCount, insert]`. Positions refer to the representation the patch applies to. `start` and `deleteCount` are non-negative integers. The splices are sorted, and do not overlap: each `start` is at least the previous `start` plus the previous `deleteCount`, and `start + deleteCount` does not exceed the length of the representation.
@@ -374,11 +374,11 @@ A client changes several resources together by sending `POST` to the sync resour
 ```
 
 - `changes` (REQUIRED): an object whose member names are resource names (Section 2) and whose values are changes.
-- Each change has a `base`: the version the change was made from, or `null` to create a resource that does not exist. It has exactly one of: a patch, given by `format` (a patch format of Section 4.5) and `data`; a full representation, given by `type` and `data`, with `"encoding": "base64"` for media types that are neither JSON nor text, as in Section 5.1; or `"delete": true`, which requires a `base`.
+- Each change has a `base`: the version the change was made from, or `null` to create a resource that does not exist. It has exactly one of: a patch, given by `format` (a patch format of Section 4.5) and `data`; a full representation, given by `type` and `data`, with `"encoding": "base64"` for media types that are neither JSON nor text, as in Section 5.1; or `"delete": true`, which requires a `base`. A patch MAY omit `format`: a change with a `base`, `data`, and neither `format` nor `type` is a patch in the first format of `accept` (or its default) that applies to the media type of the version named by `base`.
 - `merge` (OPTIONAL, default `false`): `false`, `true`, or `"always"`. `true` allows the server to apply a change whose base is not the current version when the two do not overlap; `"always"` asks it to merge them in every case (Section 7.3).
 - `accept` (OPTIONAL): as in Section 4.2, for the updates in the response.
 - `peer` (OPTIONAL): the client's name for itself in its watches (Section 4.12).
-- `compact` (OPTIONAL, boolean, default `false`): as in Section 5.1, results with status `200` omit `status`, and an `update` omits `format` when it is the first format in `accept` (or its default) that applies to the resource's media type.
+- `compact` (OPTIONAL, boolean, default `false`): as in Section 5.1, results with status `200` omit `status`, and an `update` omits `format` when it is the first format in `accept` (or its default) that applies to the resource's media type, and a splice's `unit` when the media type implies it.
 
 Content that is not valid JSON is rejected with `400`, and content that does not satisfy this section with `422`, as in Section 4.3.
 

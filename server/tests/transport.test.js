@@ -190,8 +190,8 @@ describe('Plain Express app (no raw-TCP front)', () => {
     const res = await syncRequest(`http://127.0.0.1:${app.port}/x`, { '/doc': 'v2' });
     expect(res.status).toBe(200);
     expect(res.transport).toBe('QUERY');
-    // v2 -> v3 adds more than the whole document is worth as a patch, so it comes in full
-    expect(res.body.results['/doc']).toMatchObject({ status: 200, from: null, to: 'v3', type: 'application/json' });
+    // v2 -> v3: a JSON Merge Patch (in the default list) is smaller than the document.
+    expect(res.body.results['/doc']).toMatchObject({ status: 200, from: 'v2', to: 'v3', format: 'application/merge-patch+json' });
   });
 
   test('Redirects and errors advertise the query format with Accept-Query (RFC 10008 Section 3); successful responses need not', async () => {

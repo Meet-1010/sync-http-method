@@ -81,6 +81,8 @@ function commit(r) {
     const prev = current[i];
     const next = history[i].find(x => x.round === r);
     current[i] = next;
+    // (Only when a Braid client subscribes: this process's CPU time is the origin's.)
+    if (!subscribers[i].size) continue;
     const update = { version: [next.token], parents: [prev.token], ...braidUpdate(prev, next) };
     for (const res of subscribers[i]) { res.sendUpdate(update); counters.braidUpdates++; }
   }
@@ -95,5 +97,9 @@ process.on('message', m => {
     process.send({ stats: { ...counters, syncComputed: syncStats.computed, cpuMs: (cpu.user + cpu.system) / 1000 } });
   } else if (m && m.commit !== undefined) {
     process.send({ committed: m.commit, ...commit(m.commit) });
+  } else if (m === 'exit') {
+    process.exit(0); // (lets a CPU profile be written)
   }
 });
+// Exit normally when stopped, so that a CPU profile (--cpu-prof) is written.
+process.on('SIGTERM', () => process.exit(0));

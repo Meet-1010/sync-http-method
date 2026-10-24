@@ -9,7 +9,17 @@ const {
 } = require('./media');
 
 const PATCH_FORMATS = [JSON_PATCH, MERGE_PATCH, SPLICE];
-const DEFAULT_ACCEPT = [JSON_PATCH, SPLICE];
+// The formats a client that sends no accept list can apply: every format this
+// document names, JSON Merge Patch first (usually the smallest for objects).
+const DEFAULT_ACCEPT = [MERGE_PATCH, JSON_PATCH, SPLICE];
+
+// A request's accept list, lowercased; undefined for none, or for the default list
+// itself, so that equal requests are treated alike (grouping, reuse of updates).
+function acceptOf(list) {
+  if (!Array.isArray(list)) return undefined;
+  const lower = list.map(a => String(a).toLowerCase());
+  return lower.length === DEFAULT_ACCEPT.length && lower.every((a, i) => a === DEFAULT_ACCEPT[i]) ? undefined : lower;
+}
 
 // Bytes of a representation (Uint8Array; a Buffer in Node).
 const representationBytes = rep => (typeof Buffer === 'function' ? Buffer.from(repBytes(rep)) : repBytes(rep));
@@ -18,7 +28,21 @@ const textOf = rep => (typeof rep.data === 'string' ? rep.data : utf8Decode(rep.
 // ── JSON Merge Patch (RFC 7396) ───────────────────────────────────────────────
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// Equality of JSON values, stopping at the first difference (member order does not matter).
+function same(a, b) {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!same(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const k of keys) if (!Object.prototype.hasOwnProperty.call(b, k) || !same(a[k], b[k])) return false;
+  return true;
+}
 
 // RFC 7396 treats null as "delete", so a null object member cannot be expressed.
 function hasNullMember(v) {
@@ -54,17 +78,20 @@ function computeMergePatch(a, b) {
 const ARRAY_LCS_LIMIT = 20000;
 const pointer = key => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
 
-function computeJsonPatch(a, b, path = '', ops = []) {
+// info.arrays is set when two arrays had to be aligned (only then can the plain,
+// position-by-position diff be smaller).
+function computeJsonPatch(a, b, path = '', ops = [], info = null) {
   if (same(a, b)) return ops;
   if (isObject(a) && isObject(b)) {
     for (const k of Object.keys(a)) if (!(k in b)) ops.push({ op: 'remove', path: `${path}/${pointer(k)}` });
     for (const k of Object.keys(b)) {
       if (!(k in a)) ops.push({ op: 'add', path: `${path}/${pointer(k)}`, value: b[k] });
-      else computeJsonPatch(a[k], b[k], `${path}/${pointer(k)}`, ops);
+      else computeJsonPatch(a[k], b[k], `${path}/${pointer(k)}`, ops, info);
     }
     return ops;
   }
   if (Array.isArray(a) && Array.isArray(b) && a.length + b.length <= ARRAY_LCS_LIMIT) {
+    if (info) info.arrays = true;
     const keys = v => v.map(e => JSON.stringify(e));
     const parts = diffArrays(keys(a), keys(b));
     let i = 0; // index in the array as the operations so far leave it
@@ -79,7 +106,7 @@ function computeJsonPatch(a, b, path = '', ops = []) {
         const added = next && next.added ? (next.count ?? next.value.length) : 0;
         const paired = Math.min(n, added);
         // Elements replaced in place are diffed; the rest are removed or added.
-        for (let k = 0; k < paired; k++) computeJsonPatch(a[ai + k], b[bi + k], `${path}/${i + k}`, ops);
+        for (let k = 0; k < paired; k++) computeJsonPatch(a[ai + k], b[bi + k], `${path}/${i + k}`, ops, info);
         for (let k = paired; k < n; k++) ops.push({ op: 'remove', path: `${path}/${i + paired}` });
         for (let k = paired; k < added; k++) ops.push({ op: 'add', path: `${path}/${i + k}`, value: b[bi + k] });
         i += added;
@@ -132,7 +159,7 @@ function splicesFromParts(parts, start = 0) {
   return splices;
 }
 
-const byteLength = text => utf8Encode(text).length;
+const byteLength = typeof Buffer === 'function' ? text => Buffer.byteLength(text) : text => utf8Encode(text).length;
 const spliceSize = list => list.reduce((n, sp) => n + byteLength(JSON.stringify([sp.start, sp.del, sp.ins])) + 1, 0);
 const WORD_DIFF_LIMIT = 4000;
 
@@ -354,12 +381,25 @@ function editByteSplices(oldBytes, newBytes) {
 
 const patchSize = data => byteLength(JSON.stringify(data));
 
+// The size of a representation, remembered per stored value (versions do not change).
+const fullSizes = new WeakMap();
+function fullSize(rep) {
+  const d = rep.data;
+  if (d instanceof Uint8Array) return d.length;
+  if (typeof d === 'string' && !isJsonType(rep.type)) return byteLength(d);
+  if (d === null || typeof d !== 'object') return byteLength(JSON.stringify(d));
+  let n = fullSizes.get(d);
+  if (n === undefined) { n = representationBytes(rep).length; fullSizes.set(d, n); }
+  return n;
+}
+
 function patchFor(format, base, current) {
   const json = isJsonType(current.type);
   if (format === JSON_PATCH && json) {
     // The element-aligned diff is usually smaller; where it is not, the other is used.
-    const aligned = computeJsonPatch(base.data, current.data);
-    if (!aligned.length) return aligned;
+    const info = { arrays: false };
+    const aligned = computeJsonPatch(base.data, current.data, '', [], info);
+    if (!aligned.length || !info.arrays) return aligned;
     const plain = jsonpatch.compare(base.data, current.data);
     return patchSize(plain) < patchSize(aligned) ? plain : aligned;
   }
@@ -387,12 +427,12 @@ function buildUpdate(base, current, accept, { patchOnly = false } = {}) {
     const size = patchSize(data);
     if (!best || size < best.size) best = { format, data, size };
   }
-  if (!best || (!patchOnly && best.size >= representationBytes(current).length)) return { full: true };
+  if (!best || (!patchOnly && best.size >= fullSize(current))) return { full: true };
   return { format: best.format, data: best.data };
 }
 
 module.exports = {
-  JSON_PATCH, MERGE_PATCH, SPLICE, PATCH_FORMATS, DEFAULT_ACCEPT,
+  JSON_PATCH, MERGE_PATCH, SPLICE, PATCH_FORMATS, DEFAULT_ACCEPT, acceptOf,
   essence, isJsonType, isTextType, representationBytes,
   computeMergePatch, computeJsonPatch, computeTextSplices, computeByteSplices, editTextSplices, editByteSplices, buildUpdate,
 };

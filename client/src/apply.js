@@ -22,7 +22,8 @@ function applyMergePatch(target, patch) {
 // sorted, non-overlapping, within bounds, correctly typed.
 function applySplice(value, patch) {
   if (!isObject(patch) || !Array.isArray(patch.splices)) throw new Error('Invalid splice patch');
-  const unit = patch.unit;
+  // Without a unit, a splice counts code points in text and octets otherwise.
+  const unit = patch.unit ?? (typeof value === 'string' ? 'codepoint' : 'byte');
   if (unit !== 'codepoint' && unit !== 'byte') throw new Error(`Unknown splice unit ${unit}`);
 
   const old = unit === 'codepoint'

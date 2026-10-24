@@ -4,6 +4,7 @@ const zlib = require('zlib');
 const { planResults, materializeAll, MAX_RESOURCES, isPeer } = require('./sync-core');
 const { isVersion } = require('./versions');
 const { negotiate, encodeJson, encodeMultipart, sfString, JSON_RESULT, MULTIPART } = require('./encode');
+const { acceptOf } = require('./formats');
 
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_HEADER_BYTES = 16 * 1024;
@@ -221,7 +222,7 @@ function parseRequest(bodyStr, headers) {
 // client allows it with "redirect": true (RFC 10008 Section 2.5), and next URIs
 // when the client asks for them with "next": true.
 async function respond(request, resultType, { store, context, links }) {
-  const accept = request.accept && request.accept.map(a => a.toLowerCase());
+  const accept = acceptOf(request.accept);
   const { planned, allUnchanged, consistent, complete } = await planResults(request.baselines, {
     recover: request.recover !== false,
     consistent: request.consistent === true,

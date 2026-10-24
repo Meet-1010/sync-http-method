@@ -10,7 +10,7 @@ const { acceptsExactly, encodeJson, JSON_RESULT } = require('./encode');
 const { resolveWrite, SYNC_CHANGES_TYPE } = require('./writes');
 const { isResourceName } = require('./sync-handler');
 const { createLinkCodec } = require('./links');
-const { representationBytes } = require('./formats');
+const { representationBytes, acceptOf } = require('./formats');
 
 const SYNC_TYPE = 'application/sync-baseline+json';
 const EVENT_STREAM = 'text/event-stream';
@@ -231,7 +231,7 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
       consistent: request.consistent === true,
       request,
       context,
-      accept: request.accept && request.accept.map(a => a.toLowerCase()),
+      accept: acceptOf(request.accept),
       linkOptions: request.links === true ? lc : null,
       // With links allowed, an event whose results are large is sent as a link to a
       // shared result holding them: every watcher that receives the same change from

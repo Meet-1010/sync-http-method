@@ -18,6 +18,7 @@ const { startProxy } = require('./lib/proxy');
 const { buildHistories, entryAt, clone, CHANGE_FRACTION, ITEMS_PER_CHANGE } = require('./lib/dataset');
 const { braidUpdate, applyBraid } = require('./lib/braid');
 const { delta, applyUpdate, FORMATS } = require('./lib/updates');
+const MERGE_PATCH = 'application/merge-patch+json';
 const {
   MERCURE_URL, MERCURE_SUBSCRIBER_KEY, mercureToken, mercureAvailable, mercureSetup,
 } = require('./lib/mercure');
@@ -25,9 +26,9 @@ const { syncRequest } = require('../client/src/sync-client');
 const { applyResult } = require('../client/src/apply');
 
 const RTT_MS = 40;
-const REPS = 3;
-const NS = [1, 10, 50, 100];
-const LS = [1, 5, 25];
+const REPS = Number(process.env.REPS || 3);
+const NS = (process.env.NS || '1,10,50,100').split(',').map(Number);
+const LS = (process.env.LS || '1,5,25').split(',').map(Number);
 const H1_POOL = 6;
 
 const PROFILES = {
@@ -62,6 +63,7 @@ const PROTOCOLS = [
   ['Mercure model', 'mercure'],
   ['Mercure real', 'mercureReal'],
   ['SYNC', 'sync'],
+  ['SYNC H2', 'syncH2'],
 ];
 
 
@@ -208,6 +210,18 @@ function h2Request(session, p, headers) {
 
 const baselineState = (history) => history.map(h => clone(h[0].data));
 
+// Applies a SYNC response (compact, without results for unchanged resources).
+function applySyncResults(ctx, local, status, body) {
+  if (status !== 200) { assert.strictEqual(status, 204); return; }
+  for (let i = 0; i < ctx.N; i++) {
+    const received = body.results[ctx.syncName(i)];
+    if (!received) continue; // unchanged
+    const result = received.status === undefined ? { status: 200, ...received } : received;
+    if (result.from && !result.format && !result.type) result.format = MERGE_PATCH; // the implied format for JSON (first in the default list)
+    local[i] = applyResult(local[i], 'v0', result);
+  }
+}
+
 const RUNNERS = {
   async getFull(ctx, port) {
     const local = baselineState(ctx.history);
@@ -343,19 +357,37 @@ const RUNNERS = {
     const baselines = {};
     for (let i = 0; i < ctx.N; i++) baselines[ctx.syncName(i)] = 'v0';
     // As SyncClient sends it: no results for unchanged resources, compact results.
-    const res = await syncRequest(`http://127.0.0.1:${port}/sync`, baselines, { transport: 'query', accept: FORMATS, headers: ctx.profile.headers, gzip: ctx.profile.gzip, unchanged: false, compact: true });
+    // The default accept list (Merge Patch, JSON Patch, splice) is not sent.
+    const res = await syncRequest(`http://127.0.0.1:${port}/sync`, baselines, { transport: 'query', headers: ctx.profile.headers, gzip: ctx.profile.gzip, unchanged: false, compact: true });
     assert.strictEqual(res.transport, 'QUERY');
-    if (res.status === 200) {
-      for (let i = 0; i < ctx.N; i++) {
-        const received = res.body.results[ctx.syncName(i)];
-        if (!received) continue; // unchanged
-        const result = received.status === undefined ? { status: 200, ...received } : received;
-        if (result.from && !result.format && !result.type) result.format = FORMATS[0]; // the implied format for JSON
-        local[i] = applyResult(local[i], 'v0', result);
-      }
-    } else {
-      assert.strictEqual(res.status, 204);
-    }
+    applySyncResults(ctx, local, res.status, res.body);
+    return { local, requests: 1 };
+  },
+
+  // The same request over HTTP/2 (one connection, compressed headers), as the Braid H2 model.
+  async syncH2(ctx, port) {
+    const local = baselineState(ctx.history);
+    const baselines = {};
+    for (let i = 0; i < ctx.N; i++) baselines[ctx.syncName(i)] = 'v0';
+    const session = http2.connect(`http://127.0.0.1:${port}`);
+    const headers = Object.fromEntries(Object.entries(clientHeaders(ctx.profile)).map(([k, v]) => [k.toLowerCase(), v]));
+    const res = await new Promise((resolve, reject) => {
+      const req = session.request({ ':method': 'QUERY', ':path': '/sync', 'content-type': 'application/sync-baseline+json', ...headers });
+      let status;
+      let resHeaders;
+      const chunks = [];
+      req.on('response', h => { status = h[':status']; resHeaders = h; });
+      req.on('data', c => chunks.push(c));
+      req.on('end', () => {
+        let raw = Buffer.concat(chunks);
+        if (resHeaders['content-encoding'] === 'gzip') raw = zlib.gunzipSync(raw);
+        resolve({ status, body: raw.length ? JSON.parse(raw.toString('utf8')) : null });
+      });
+      req.on('error', reject);
+      req.end(JSON.stringify({ baselines, unchanged: false, compact: true }));
+    });
+    session.close();
+    applySyncResults(ctx, local, res.status, res.body);
     return { local, requests: 1 };
   },
 };
@@ -365,7 +397,7 @@ const RUNNERS = {
 const median = xs => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 
 async function runOnce(key, ctx, ports) {
-  const target = { braidH2: ports.h2, sync: ports.sync, braidReal: ports.braid, braidMux: ports.braid, mercureReal: ports.mercure }[key] ?? ports.h1;
+  const target = { braidH2: ports.h2, sync: ports.sync, syncH2: ports.syncH2, braidReal: ports.braid, braidMux: ports.braid, mercureReal: ports.mercure }[key] ?? ports.h1;
   const proxy = await startProxy(target, RTT_MS / 2);
   const t0 = performance.now();
   const out = await RUNNERS[key](ctx, proxy.port);
@@ -396,6 +428,7 @@ async function main() {
         for (let i = 0; i < N; i++) for (const e of history[i]) if (e.round <= L) syncStore.addVersion(syncName(i), e.token, e.data);
         const handleSync = syncHandler({ store: syncStore });
         const syncServer = http.createServer((req, res) => handleSync(req, res, () => { res.statusCode = 404; res.end(); }));
+        const syncServerH2 = http2.createServer((req, res) => handleSync(req, res, () => { res.statusCode = 404; res.end(); }));
 
         const ctx = { history, N, L, profile, syncName };
         if (hub) ctx.mercure = await mercureSetup(ctx, `/bench/${runId}/${profileKey}/${N}/${L}`);
@@ -403,7 +436,7 @@ async function main() {
         const h1 = http.createServer(handler);
         const h2 = http2.createServer(handler);
         const braidServer = http.createServer(braidify(makeBraidHandler(ctx)));
-        const ports = { h1: await listen(h1), h2: await listen(h2), braid: await listen(braidServer), sync: await listen(syncServer), mercure: Number(new URL(MERCURE_URL).port) };
+        const ports = { h1: await listen(h1), h2: await listen(h2), braid: await listen(braidServer), sync: await listen(syncServer), syncH2: await listen(syncServerH2), mercure: Number(new URL(MERCURE_URL).port) };
 
         const row = { profile: profileKey, N, L, changed: history.filter(h => entryAt(h, L).round > 0).length, protocols: {} };
         for (const [label, key] of protocols) {
@@ -415,7 +448,7 @@ async function main() {
         results.push(row);
         console.log(`done ${profileKey} N=${N} L=${L}`);
         braidServer.closeAllConnections();
-        await close(h1); await close(h2); await close(braidServer); await close(syncServer);
+        await close(h1); await close(h2); await close(braidServer); await close(syncServer); await close(syncServerH2);
       }
     }
   }
@@ -446,7 +479,8 @@ function report({ results, protocols }) {
   md += `- **Braid real, patch format**: Braid range patches (\`unit: json\`, a JSON Pointer range per changed item, as in draft-toomim-httpbis-range-patch-00), with the same "snapshot if smaller" rule. braid-http does not compress responses.\n`;
   md += `- **Mercure model**: my minimal model of draft-dunglas-mercure-08 (one SSE request, \`Last-Event-ID\`, replay of every intermediate event), not compressed.\n`;
   md += `- **Mercure real**: the Mercure.rocks hub (Docker image \`dunglas/mercure\`, v1.1.0, default bolt history). The history is published to the hub before measurement; the client subscribes with N \`match\` parameters and \`Last-Event-ID\`, and disconnects after receiving the expected number of events (a real subscriber would stay connected). In the realistic profile the client sends a real RFC 9068 subscriber token. The hub's default configuration does not compress responses.\n`;
-  md += `- **SYNC**: this repository's \`syncHandler\` on an ordinary Node HTTP server and its client, sending one \`QUERY\` (RFC 10008) with N baselines, \`"unchanged": false\` and \`"compact": true\`, as \`SyncClient\` does by default.\n\n`;
+  md += `- **SYNC**: this repository's \`syncHandler\` on an ordinary Node HTTP server and its client, sending one \`QUERY\` (RFC 10008) with N baselines, \`"unchanged": false\` and \`"compact": true\`, as \`SyncClient\` does by default (and no accept list: the default one names the formats used).\n`;
+  md += `- **SYNC H2**: the same request and handler over cleartext HTTP/2 (one connection, compressed headers), the counterpart of the Braid H2 model.\n\n`;
   md += `## Caveats\n\n`;
   md += `- "Model" columns are minimal re-implementations written for this benchmark; "real" columns run the projects' own software. Real Braid patch semantics on the client (applying \`json\` range patches) are application code written for this benchmark, as the library leaves them to the application.\n`;
   md += `- Braid's Node client cannot use HTTP/2 over cleartext, so "Braid real" is measured over HTTP/1.1 only; "Braid model H2" is the HTTP/2 estimate.\n`;
