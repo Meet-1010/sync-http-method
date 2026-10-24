@@ -162,16 +162,86 @@ function computeTextSplices(oldText, newText) {
   return { unit: 'codepoint', splices: best.filter(r => r.del || r.ins).map(r => [r.start, r.del, r.ins]) };
 }
 
-function computeByteSplices(oldBytes, newBytes) {
-  const a = oldBytes;
-  const b = newBytes;
+// The one span that changed: [start, deleteCount, inserted bytes] after trimming
+// what both share at the ends (offset: where `a` starts in the old content).
+function trimmedSpan(a, b, offset = 0) {
   let prefix = 0;
   while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix]) prefix++;
   let suffix = 0;
   while (suffix < a.length - prefix && suffix < b.length - prefix && a[a.length - 1 - suffix] === b[b.length - 1 - suffix]) suffix++;
-  if (prefix === a.length && prefix === b.length) return { unit: 'byte', splices: [] };
-  const insert = base64Encode(b.subarray(prefix, b.length - suffix));
-  return { unit: 'byte', splices: [[prefix, a.length - prefix - suffix, insert]] };
+  return [offset + prefix, a.length - prefix - suffix, b.subarray(prefix, b.length - suffix)];
+}
+
+// Content-defined chunk boundaries (a gear rolling hash): a boundary depends only
+// on the bytes just before it, so an insertion or deletion moves the boundaries
+// near it and no others. Chunks are 64 to 2048 bytes, about 256 on average.
+const GEAR = (() => {
+  const t = new Uint32Array(256);
+  let x = 0x9e3779b9;
+  for (let i = 0; i < 256; i++) { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; t[i] = x; }
+  return t;
+})();
+function chunkEnds(bytes) {
+  const ends = [];
+  let start = 0;
+  let h = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    h = ((h << 1) + GEAR[bytes[i]]) >>> 0;
+    const size = i + 1 - start;
+    if ((size >= 64 && (h & 0xff000000) === 0) || size >= 2048) { ends.push(i + 1); start = i + 1; h = 0; }
+  }
+  if (start < bytes.length) ends.push(bytes.length);
+  return ends;
+}
+
+// Splices over the chunks that differ, each trimmed to the bytes that changed.
+function chunkedSplices(a, b) {
+  const pieces = (bytes, ends) => ends.map((e, i) => bytes.subarray(i ? ends[i - 1] : 0, e));
+  const pa = pieces(a, chunkEnds(a));
+  const pb = pieces(b, chunkEnds(b));
+  const key = p => Buffer.from(p.buffer, p.byteOffset, p.length).toString('latin1');
+  const parts = diffArrays(pa.map(key), pb.map(key));
+  const out = [];
+  let ia = 0, ib = 0, posA = 0, posB = 0;
+  for (let k = 0; k < parts.length; k++) {
+    const part = parts[k];
+    const n = part.count ?? part.value.length;
+    if (!part.added && !part.removed) {
+      for (let j = 0; j < n; j++) { posA += pa[ia++].length; posB += pb[ib++].length; }
+      continue;
+    }
+    let del = 0, ins = 0;
+    const startA = posA, startB = posB;
+    // A removed run and the added run after it (in either order) are one replacement.
+    for (; k < parts.length && (parts[k].added || parts[k].removed); k++) {
+      const m = parts[k].count ?? parts[k].value.length;
+      for (let j = 0; j < m; j++) {
+        if (parts[k].removed) { del += pa[ia].length; posA += pa[ia++].length; }
+        else { ins += pb[ib].length; posB += pb[ib++].length; }
+      }
+    }
+    k--;
+    out.push(trimmedSpan(a.subarray(startA, startA + del), b.subarray(startB, startB + ins), startA));
+  }
+  return out.filter(([, d, i]) => d || i.length);
+}
+
+const BYTES_SINGLE_LIMIT = 4096;
+const byteSpliceSize = list => list.reduce((n, [s, d, ins]) => n + 16 + String(s).length + String(d).length + Math.ceil(ins.length / 3) * 4, 0);
+
+// Binary content: the one span that changed, or, for content of some size whose
+// changes are scattered, the chunks that differ (whichever is smaller).
+function computeByteSplices(oldBytes, newBytes) {
+  const a = oldBytes;
+  const b = newBytes;
+  const single = trimmedSpan(a, b);
+  if (!single[1] && !single[2].length) return { unit: 'byte', splices: [] };
+  let best = [single];
+  if (single[1] + single[2].length > BYTES_SINGLE_LIMIT) {
+    const chunked = chunkedSplices(a.subarray(0, single[0] + single[1]), b.subarray(0, single[0] + single[2].length));
+    if (byteSpliceSize(chunked) < byteSpliceSize(best)) best = chunked;
+  }
+  return { unit: 'byte', splices: best.map(([s, d, ins]) => [s, d, base64Encode(ins)]) };
 }
 
 // ── Edit scripts, for merging ─────────────────────────────────────────────────
@@ -240,10 +310,17 @@ function editByteSplices(oldBytes, newBytes) {
   const oldMid = a.subarray(p, a.length - q);
   const newMid = b.subarray(p, b.length - q);
   if (!oldMid.length && !newMid.length) return { unit: 'byte', splices: [] };
-  if (!oldMid.length || !newMid.length || oldMid.length + newMid.length > 2 * LCS_LIMIT) {
-    return { unit: 'byte', splices: [[p, oldMid.length, base64Encode(newMid)]] };
+  if (!oldMid.length || !newMid.length) return { unit: 'byte', splices: [[p, oldMid.length, base64Encode(newMid)]] };
+  const lcs = (x, y, at) => lcsSplices([...x], [...y], at, u => base64Encode(Uint8Array.from(u)));
+  if (oldMid.length + newMid.length <= 2 * LCS_LIMIT) return { unit: 'byte', splices: lcs(oldMid, newMid, p) };
+  // Too large to compare byte by byte: the chunks that differ, each compared byte by
+  // byte when small enough.
+  const splices = [];
+  for (const [s, d, ins] of chunkedSplices(oldMid, newMid)) {
+    if (d && ins.length && d + ins.length <= 2 * LCS_LIMIT) splices.push(...lcs(oldMid.subarray(s, s + d), ins, p + s));
+    else splices.push([p + s, d, base64Encode(ins)]);
   }
-  return { unit: 'byte', splices: lcsSplices([...oldMid], [...newMid], p, u => base64Encode(Uint8Array.from(u))) };
+  return { unit: 'byte', splices };
 }
 
 // ── Choosing an update ────────────────────────────────────────────────────────

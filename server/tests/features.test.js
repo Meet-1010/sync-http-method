@@ -179,6 +179,48 @@ describe('Representations of any media type', () => {
 
 // ─── The smallest update ─────────────────────────────────────────────────────
 
+describe('Binary content with scattered changes', () => {
+  const { computeByteSplices, editByteSplices } = require('../../shared/formats');
+  const { applySplice } = require('../../client/src/apply');
+  const { rng } = require('../../benchmarks/lib/dataset');
+  const random = rng(77);
+  const bytes = n => Uint8Array.from({ length: n }, () => Math.floor(random() * 256));
+  const scatter = a => {
+    const b = Array.from(a);
+    b[100] ^= 1;
+    b.splice(Math.floor(b.length / 2), 0, ...bytes(40));
+    b.splice(b.length - 300, 20);
+    return Uint8Array.from(b);
+  };
+
+  test('The update is the chunks that changed, not the span between the first change and the last', () => {
+    const a = bytes(300000);
+    const b = scatter(a);
+    for (const make of [computeByteSplices, editByteSplices]) {
+      const patch = make(Buffer.from(a), Buffer.from(b));
+      expect(Buffer.compare(Buffer.from(applySplice(a, patch)), Buffer.from(b))).toBe(0);
+      expect(JSON.stringify(patch).length).toBeLessThan(3000);
+    }
+  });
+
+  test('Merging a binary change with a concurrent one far from it keeps both', async () => {
+    const store = createMemoryStore();
+    const a = bytes(100000);
+    const theirs = Uint8Array.from(a); theirs[50] ^= 0xff;
+    store.addVersion('/bin', 'b1', Buffer.from(a), 'application/octet-stream');
+    store.addVersion('/bin', 'b2', Buffer.from(theirs), 'application/octet-stream');
+    const srv = await serve(store);
+    try {
+      const mine = scatter(a);
+      const patch = computeByteSplices(Buffer.from(a), Buffer.from(mine));
+      const res = await fetch(srv.url, { method: 'POST', headers: { 'Content-Type': 'application/sync-changes+json' }, body: JSON.stringify({ changes: { '/bin': { base: 'b1', format: 'application/sync-splice+json', data: patch } }, merge: true }) });
+      expect(res.status).toBe(200);
+      const expected = Uint8Array.from(mine); expected[50] ^= 0xff;
+      expect(Buffer.compare(Buffer.from(store.getCurrent('/bin').data), Buffer.from(expected))).toBe(0);
+    } finally { await srv.close(); }
+  });
+});
+
 describe('The server sends the smallest update the client accepts', () => {
   const { buildUpdate, JSON_PATCH, MERGE_PATCH, SPLICE } = require('../src/formats');
   const { applySplice } = require('../../client/src/apply');
