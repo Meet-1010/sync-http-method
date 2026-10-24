@@ -18,6 +18,8 @@ const STATUS_TEXT = {
 // Resource names are absolute-path references (RFC 3986 Section 4.2) on the target's
 // origin, optionally with a query: "/" not followed by "/", then path and query
 // characters (unreserved, sub-delims, ":", "@", "/", "?", or percent-encoded octets).
+// Collections a request may expand (Section 4.13).
+const MAX_EXPAND = 16;
 const isResourceName = k => /^\/(?!\/)(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2})*$/.test(k);
 const isPrintableVersion = v => (typeof v === 'string' ? [v] : v).every(id => /^[\x20-\x7E]+$/.test(id));
 
@@ -80,8 +82,8 @@ function parseBaselineHeader(value) {
 }
 
 // Encodes results in the negotiated format, with the fields every result response carries.
-function resultResponse(results, resultType, consistentField) {
-  const headers = { 'Sync-Delta-Complete': '?1' };
+function resultResponse(results, resultType, consistentField, complete = true) {
+  const headers = { 'Sync-Delta-Complete': complete ? '?1' : '?0' };
   if (consistentField) headers['Sync-Consistent'] = consistentField;
   if (resultType === JSON_RESULT) return { status: 200, headers: { ...headers, 'Content-Type': JSON_RESULT }, body: encodeJson(results) };
   const { body, contentType } = encodeMultipart(results);
@@ -91,9 +93,12 @@ function resultResponse(results, resultType, consistentField) {
 // A shared result document: everything needed to rebuild the response from the
 // versions alone. m: result format; a: accept list; rc: recover; l: links allowed;
 // c: Sync-Consistent value ('' when not requested); x: a next URI was requested;
-// q: [resource, status, from, to, baseline] per resource.
-function sharedPayload(planned, resultType, request, accept, consistentField) {
+// q: [resource, status, from, to, baseline] per resource; e: collections expanded;
+// i: 0 when results were left out (Sync-Delta-Complete: ?0).
+function sharedPayload(planned, resultType, request, accept, consistentField, complete = true) {
   return {
+    ...(request.expand ? { e: request.expand } : {}),
+    ...(complete ? {} : { i: 0 }),
     m: resultType === JSON_RESULT ? 'j' : 'm',
     a: accept || null,
     rc: request.recover !== false,
@@ -118,6 +123,7 @@ const resultTypeOf = payload => (payload.m === 'j' ? JSON_RESULT : MULTIPART);
 // b: [resource, baseline] per resource; m, a, rc, l as above; c: consistent requested.
 function nextPayload(planned, resultType, request, accept) {
   return {
+    ...(request.expand ? { e: request.expand } : {}),
     m: resultType === JSON_RESULT ? 'j' : 'm',
     a: accept || null,
     rc: request.recover !== false,
@@ -135,6 +141,7 @@ const requestOf = payload => ({
   consistent: payload.c,
   links: payload.l,
   next: true,
+  ...(payload.e ? { expand: payload.e } : {}),
 });
 
 // The Sync-Next field for these results, or nothing when the URI would be too long.
@@ -183,6 +190,12 @@ function parseRequest(bodyStr, headers) {
     if (request[flag] !== undefined && typeof request[flag] !== 'boolean') return { error: problem(422, `${flag} must be a boolean`) };
   }
   if (request.peer !== undefined && !isPeer(request.peer)) return { error: problem(422, 'peer must be 1 to 128 printable ASCII characters, without spaces') };
+  if (request.expand !== undefined) {
+    const { expand } = request;
+    if (!Array.isArray(expand) || !expand.length || expand.length > MAX_EXPAND || !expand.every(c => typeof c === 'string' && Object.hasOwn(baselines, c)) || new Set(expand).size !== expand.length) {
+      return { error: problem(422, `expand must be a list of at most ${MAX_EXPAND} distinct requested resources`) };
+    }
+  }
   return { request };
 }
 
@@ -193,9 +206,11 @@ function parseRequest(bodyStr, headers) {
 // when the client asks for them with "next": true.
 async function respond(request, resultType, { store, context, links }) {
   const accept = request.accept && request.accept.map(a => a.toLowerCase());
-  const { planned, allUnchanged, consistent } = await planResults(request.baselines, {
+  const { planned, allUnchanged, consistent, complete } = await planResults(request.baselines, {
     recover: request.recover !== false,
     consistent: request.consistent === true,
+    expand: request.expand,
+    isName: isResourceName,
     store,
     context,
   });
@@ -203,7 +218,7 @@ async function respond(request, resultType, { store, context, links }) {
   const next = nextField(planned, resultType, request, accept, links);
 
   if (allUnchanged) {
-    const out = { 'Sync-Delta-Complete': '?1', ...next };
+    const out = { 'Sync-Delta-Complete': complete ? '?1' : '?0', ...next };
     if (consistentField) out['Sync-Consistent'] = consistentField;
     return { status: 204, headers: out, body: null };
   }
@@ -211,12 +226,12 @@ async function respond(request, resultType, { store, context, links }) {
   // The results as a resource of their own, which every client sending the same
   // request against the same state is redirected to, and shared caches can store.
   if (request.redirect === true && links?.shared) {
-    const location = links.shared.href(sharedPayload(planned, resultType, request, accept, consistentField));
+    const location = links.shared.href(sharedPayload(planned, resultType, request, accept, consistentField, complete));
     if (location.length <= links.shared.maxUriLength) return { status: 303, headers: { Location: location }, body: null };
   }
 
   const results = materializeAll(planned, { store, accept, links: request.links === true && links ? links : null });
-  const response = resultResponse(results, resultType, consistentField);
+  const response = resultResponse(results, resultType, consistentField, complete);
   Object.assign(response.headers, next);
   return response;
 }

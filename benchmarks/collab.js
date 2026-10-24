@@ -182,7 +182,8 @@ function syncEditors(port, run, dispatcher, counters) {
   const url = `http://127.0.0.1:${port}/sync`;
   const f = async (method, body, accept, signal) => {
     counters.requests++;
-    const res = await undici.fetch(url, { method, dispatcher, signal, headers: { 'Content-Type': method === 'POST' ? 'application/sync-changes+json' : 'application/sync-baseline+json', Accept: accept }, body: JSON.stringify(body) });
+    // Results come as JSON and text updates as splices by default, so neither is asked for.
+    const res = await undici.fetch(url, { method, dispatcher, signal, headers: { 'Content-Type': method === 'POST' ? 'application/sync-changes+json' : 'application/sync-baseline+json', ...(accept === 'text/event-stream' ? { Accept: accept } : {}) }, body: JSON.stringify(body) });
     if (accept !== 'text/event-stream' && res.status !== 204 && !/json/.test(res.headers.get('content-type') || '')) throw new Error(`${method} ${res.status} ${await res.text()}`);
     return res;
   };
@@ -230,7 +231,7 @@ function syncEditors(port, run, dispatcher, counters) {
     async function catchUp() {
       behind = false;
       counters.catchUps++;
-      const r = await f('QUERY', { baselines: { [DOC]: held.version }, accept: [SPLICE] }, 'application/sync-result+json', controller.signal);
+      const r = await f('QUERY', { baselines: { [DOC]: held.version } }, 'application/sync-result+json', controller.signal);
       if (r.status === 204) return; // nothing changed since the version held
       const out = await r.json();
       const res = out.results[DOC];
@@ -240,7 +241,7 @@ function syncEditors(port, run, dispatcher, counters) {
     async function write() {
       const sent = local;
       const changes = { [DOC]: { base: held.version, format: SPLICE, data: editTextSplices(held.text, sent) } };
-      const out = await (await f('POST', { changes, merge: 'always', accept: [SPLICE], peer }, 'application/sync-result+json', controller.signal)).json();
+      const out = await (await f('POST', { changes, merge: 'always', peer }, 'application/sync-result+json', controller.signal)).json();
       const r = out.results[DOC];
       if (r.status !== 200) throw new Error(`write ${r.status} ${r.reason || ''}`);
       counters.writes++;
@@ -275,7 +276,7 @@ function syncEditors(port, run, dispatcher, counters) {
     }
 
     (async () => {
-      const res = await f('QUERY', { baselines: { [DOC]: 'v0' }, watch: true, accept: [SPLICE], peer }, 'text/event-stream', controller.signal);
+      const res = await f('QUERY', { baselines: { [DOC]: 'v0' }, watch: true, peer }, 'text/event-stream', controller.signal);
       const decoder = new TextDecoder();
       let buffer = '';
       for await (const chunk of res.body) {

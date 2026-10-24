@@ -1496,6 +1496,209 @@ describe('Watching (live updates)', () => {
   });
 });
 
+// ─── Collections: members the client does not know by name ──────────────────
+
+describe('Collections (expand)', () => {
+  let srv, store;
+  const LINKS = { secret: SECRET, path: '/sync/u', minBytes: 100000, cacheControl: 'public, max-age=31536000, immutable' };
+  const { parseSfStrings } = require('../../client/src/multipart');
+  const tick = (ms = 30) => new Promise(r => setTimeout(r, ms));
+  // Large enough that updates are sent as patches.
+  const item = (title, extra = {}) => ({ title, ...extra, notes: 'n'.repeat(300) });
+  const list = (...names) => [...names, ...Array.from({ length: 30 }, (_, i) => `/archive/${i}`)];
+  beforeEach(async () => {
+    store = createMemoryStore();
+    store.addVersion('/todos/', 'c1', list('/todos/1', '/todos/2'));
+    store.addVersion('/todos/1', 'a1', item('one'));
+    store.addVersion('/todos/2', 'b1', item('two'));
+    srv = await serve(store, { links: LINKS, heartbeatMs: 40 });
+  });
+  afterEach(() => srv.close());
+
+  test('Members the client does not hold come in full; members it holds are updated like any resource', async () => {
+    store.addVersion('/todos/2', 'b2', item('two', { done: true }));
+    const r = await query(srv.url, { baselines: { '/todos/': null, '/todos/2': 'b1' }, expand: ['/todos/'] });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('sync-delta-complete')).toBe('?1');
+    const { results } = json(r);
+    expect(Object.keys(results).sort()).toEqual(['/todos/', '/todos/1', '/todos/2']);
+    expect(results['/todos/']).toMatchObject({ status: 200, from: null, data: list('/todos/1', '/todos/2') });
+    expect(results['/todos/1']).toMatchObject({ status: 200, from: null, to: 'a1', data: item('one') });
+    expect(results['/todos/2']).toMatchObject({ status: 200, from: 'b1', to: 'b2' });
+  });
+
+  test('Without expand, members are not added; members that do not exist are left out', async () => {
+    expect(Object.keys(json(await query(srv.url, { baselines: { '/todos/': null } })).results)).toEqual(['/todos/']);
+    // Only the collections named are expanded.
+    store.addVersion('/index', 'i1', ['/todos/1']);
+    const one = json(await query(srv.url, { baselines: { '/index': null, '/todos/': 'c1', '/todos/1': 'a1', '/todos/2': 'b1' }, expand: ['/todos/'] }));
+    expect(Object.keys(one.results).sort()).toEqual(['/index', '/todos/', '/todos/1', '/todos/2']);
+    const other = json(await query(srv.url, { baselines: { '/index': null, '/todos/': null }, expand: ['/index'] }));
+    expect(Object.keys(other.results).sort()).toEqual(['/index', '/todos/', '/todos/1']);
+    store.addVersion('/todos/', 'c2', list('/todos/1', '/todos/2', '/todos/ghost'));
+    const { results } = json(await query(srv.url, { baselines: { '/todos/': 'c1', '/todos/1': 'a1', '/todos/2': 'b1' }, expand: ['/todos/'] }));
+    expect(results['/todos/']).toMatchObject({ status: 200, from: 'c1', to: 'c2' });
+    expect(results).not.toHaveProperty('/todos/ghost');
+  });
+
+  test('Members the client had at its version of the collection are not sent again unless requested', async () => {
+    store.addVersion('/todos/3', 'x1', item('three'));
+    store.addVersion('/todos/', 'c2', list('/todos/1', '/todos/2', '/todos/3'));
+    // The client holds c1 and only lists /todos/1: /todos/2 was a member at c1, /todos/3 is new.
+    const { results } = json(await query(srv.url, { baselines: { '/todos/': 'c1', '/todos/1': 'a1' }, expand: ['/todos/'] }));
+    expect(Object.keys(results).sort()).toEqual(['/todos/', '/todos/1', '/todos/3']);
+    // Holding the current collection, the client is assumed to have its members: nothing changed.
+    expect((await query(srv.url, { baselines: { '/todos/': 'c2' }, expand: ['/todos/'] })).status).toBe(204);
+  });
+
+  test('A collection may also be an object whose member names are resource names; other values have no members', async () => {
+    store.addVersion('/index', 'i1', { '/todos/1': 'one', note: 'not a resource name' });
+    store.addVersion('/plain', 'p1', 'just text\n', 'text/plain');
+    const { results } = json(await query(srv.url, { baselines: { '/index': null, '/plain': null }, expand: ['/index', '/plain'] }));
+    expect(Object.keys(results).sort()).toEqual(['/index', '/plain', '/todos/1']);
+  });
+
+  test('expand must name requested resources', async () => {
+    for (const expand of [[], ['/other'], 'todos', ['/todos/', '/todos/'], [7]]) {
+      expect((await query(srv.url, { baselines: { '/todos/': null }, expand })).status).toBe(422);
+    }
+  });
+
+  test('Members are read from the same snapshot as the collection', async () => {
+    // A change lands after the collection is read; with a snapshot, members are still read as they were.
+    let landed = false;
+    const land = () => { if (!landed) { landed = true; store.addVersion('/todos/2', 'b9', item('two, changed')); } };
+    const racing = {
+      getCurrent: r => { const rep = store.getCurrent(r); if (r === '/todos/') land(); return rep; },
+      getVersion: (r, v) => store.getVersion(r, v),
+      snapshot: () => { const view = store.snapshot(); return { getCurrent: r => { const rep = view.getCurrent(r); if (r === '/todos/') land(); return rep; }, getVersion: (r, v) => view.getVersion(r, v) }; },
+    };
+    const p = await serve(racing);
+    try {
+      const consistent = json(await query(p.url, { baselines: { '/todos/': null }, expand: ['/todos/'], consistent: true }));
+      expect(consistent.results['/todos/2'].to).toBe('b1');
+      landed = false;
+      store.addVersion('/todos/2', 'b10', item('two'));
+      const loose = json(await query(p.url, { baselines: { '/todos/': null }, expand: ['/todos/'] }));
+      expect(loose.results['/todos/2'].to).toBe('b9');
+    } finally { await p.close(); }
+  });
+
+  test('Members beyond the per-response bound are left out (Sync-Delta-Complete: ?0) and can be asked for by name', async () => {
+    const names = Array.from({ length: 2005 }, (_, i) => `/big/${i}`);
+    store.addVersion('/big/', 'g1', names);
+    for (const n of names) store.addVersion(n, 'v1', { n });
+    const first = await query(srv.url, { baselines: { '/big/': null }, expand: ['/big/'] });
+    expect(first.headers.get('sync-delta-complete')).toBe('?0');
+    const got = Object.keys(json(first).results);
+    expect(got).toHaveLength(2000);
+    const missing = names.filter(n => !got.includes(n));
+    expect(missing).toHaveLength(6);
+    const second = await query(srv.url, { baselines: { '/big/': 'g1', ...Object.fromEntries(missing.map(n => [n, null])) }, expand: ['/big/'] });
+    expect(second.headers.get('sync-delta-complete')).toBe('?1');
+    expect(Object.keys(json(second).results).sort()).toEqual(['/big/', ...missing].sort());
+  });
+
+  test('A next URI keeps the expansion: a member added later arrives with the GET', async () => {
+    const r = await query(srv.url, { baselines: { '/todos/': null }, expand: ['/todos/'], next: true });
+    const next = parseSfStrings(r.headers.get('sync-next'))[0];
+    store.addVersion('/todos/3', 'x1', item('three'));
+    store.addVersion('/todos/', 'c2', list('/todos/1', '/todos/2', '/todos/3'));
+    const got = await fetch(new URL(next, srv.base));
+    const { results } = await got.json();
+    expect(results['/todos/']).toMatchObject({ status: 200, from: 'c1', to: 'c2' });
+    expect(results['/todos/3']).toMatchObject({ status: 200, from: null, to: 'x1' });
+    expect(results['/todos/1']).toEqual({ status: 304, to: 'a1' });
+  });
+
+  test('A shared result (303) holds the members too', async () => {
+    const res = await fetch(srv.url, { method: 'QUERY', redirect: 'manual', headers: { 'Content-Type': 'application/sync-baseline+json' }, body: JSON.stringify({ baselines: { '/todos/': null }, expand: ['/todos/'], redirect: true }) });
+    expect(res.status).toBe(303);
+    const { results } = await (await fetch(new URL(res.headers.get('location'), srv.base))).json();
+    expect(Object.keys(results).sort()).toEqual(['/todos/', '/todos/1', '/todos/2']);
+  });
+
+  // Opens a raw watch and collects result documents.
+  async function rawWatch(payload) {
+    const controller = new AbortController();
+    const res = await fetch(srv.url, { method: 'QUERY', headers: { 'Content-Type': 'application/sync-baseline+json', Accept: 'text/event-stream' }, body: JSON.stringify({ ...payload, watch: true }), signal: controller.signal });
+    const events = [];
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    const pump = (async () => {
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) return;
+          buffer += decoder.decode(value, { stream: true });
+          let end;
+          while ((end = buffer.indexOf('\n\n')) !== -1) {
+            const block = buffer.slice(0, end);
+            buffer = buffer.slice(end + 2);
+            const data = block.split('\n').find(l => l.startsWith('data: '));
+            if (data) events.push(JSON.parse(data.slice(6)).results);
+          }
+        }
+      } catch { /* aborted */ }
+    })();
+    return { events, close: async () => { controller.abort(); await pump; } };
+  }
+
+  test('A watch follows the collection: new members arrive in full, members that leave are no longer sent, members created later are', async () => {
+    const w = await rawWatch({ baselines: { '/todos/': null }, expand: ['/todos/'] });
+    await tick();
+    expect(Object.keys(w.events[0]).sort()).toEqual(['/todos/', '/todos/1', '/todos/2']);
+    // A new member, added with the collection in one change.
+    store.commit([{ resource: '/todos/3', version: 'x1', data: item('three') }, { resource: '/todos/', version: 'c2', data: list('/todos/1', '/todos/2', '/todos/3') }]);
+    await tick();
+    expect(w.events).toHaveLength(2);
+    expect(w.events[1]['/todos/3']).toMatchObject({ status: 200, from: null, to: 'x1', data: item('three') });
+    // Changes to members are sent.
+    store.addVersion('/todos/3', 'x2', item('three', { done: true }));
+    await tick();
+    expect(w.events[2]['/todos/3']).toMatchObject({ status: 200, from: 'x1', to: 'x2' });
+    // A member that leaves is no longer watched.
+    store.addVersion('/todos/', 'c3', list('/todos/2', '/todos/3', '/todos/4'));
+    await tick();
+    expect(Object.keys(w.events[3])).toEqual(['/todos/']);
+    store.addVersion('/todos/1', 'a2', item('one, edited'));
+    await tick();
+    expect(w.events).toHaveLength(4);
+    // A member listed before it exists is sent when it is created.
+    store.addVersion('/todos/4', 'y1', item('four'));
+    await tick();
+    expect(w.events[4]['/todos/4']).toMatchObject({ status: 200, from: null, to: 'y1' });
+    await w.close();
+  });
+
+  test('client.sync and client.watch with expand hold the members and drop those that leave', async () => {
+    const client = createSyncClient(srv.url);
+    const first = await client.sync(['/todos/'], { expand: ['/todos/'] });
+    expect(first.changed.sort()).toEqual(['/todos/', '/todos/1', '/todos/2']);
+    expect(client.get('/todos/2')).toEqual(item('two'));
+    store.commit([{ resource: '/todos/3', version: 'x1', data: item('three') }, { resource: '/todos/', version: 'c2', data: list('/todos/2', '/todos/3') }]);
+    const second = await client.sync(['/todos/'], { expand: ['/todos/'] });
+    expect(second.changed.sort()).toEqual(['/todos/', '/todos/3']);
+    expect(second.removed).toEqual(['/todos/1']);
+    expect(client.get('/todos/1')).toBeUndefined();
+
+    const seen = [];
+    const handle = client.watch(['/todos/'], { expand: ['/todos/'], onChange: o => seen.push(o) });
+    await tick();
+    store.commit([{ resource: '/todos/4', version: 'y1', data: item('four') }, { resource: '/todos/', version: 'c3', data: list('/todos/3', '/todos/4') }]);
+    await tick();
+    expect(client.get('/todos/4')).toEqual(item('four'));
+    expect(client.get('/todos/2')).toBeUndefined();
+    expect(seen.at(-1).removed).toEqual(['/todos/2']);
+    store.addVersion('/todos/3', 'x2', item('three!'));
+    await tick();
+    expect(client.get('/todos/3')).toEqual(item('three!'));
+    handle.close();
+    await handle.closed;
+  });
+});
+
 // ─── Atomic changes to several resources ────────────────────────────────────
 
 describe('Atomic writes (application/sync-changes+json)', () => {
@@ -1657,7 +1860,7 @@ describe('Atomic writes (application/sync-changes+json)', () => {
     ]) {
       expect((await post(bad)).status).toBe(422);
     }
-    const many = Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`/r${i}`, { base: null, type: 'application/json', data: i }]));
+    const many = Object.fromEntries(Array.from({ length: 1001 }, (_, i) => [`/r${i}`, { base: null, type: 'application/json', data: i }]));
     expect((await post({ changes: many })).status).toBe(413);
   });
 

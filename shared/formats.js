@@ -45,6 +45,59 @@ function computeMergePatch(a, b) {
   return patch;
 }
 
+// ── JSON Patch (RFC 6902) ─────────────────────────────────────────────────────
+// Objects member by member; arrays by the longest common subsequence of their
+// elements, so that an element inserted or removed in the middle is one operation
+// rather than a replacement of every element after it. An element replaced in
+// place is diffed in turn. Operations apply in order, as RFC 6902 requires.
+
+const ARRAY_LCS_LIMIT = 20000;
+const pointer = key => String(key).replace(/~/g, '~0').replace(/\//g, '~1');
+
+function computeJsonPatch(a, b, path = '', ops = []) {
+  if (same(a, b)) return ops;
+  if (isObject(a) && isObject(b)) {
+    for (const k of Object.keys(a)) if (!(k in b)) ops.push({ op: 'remove', path: `${path}/${pointer(k)}` });
+    for (const k of Object.keys(b)) {
+      if (!(k in a)) ops.push({ op: 'add', path: `${path}/${pointer(k)}`, value: b[k] });
+      else computeJsonPatch(a[k], b[k], `${path}/${pointer(k)}`, ops);
+    }
+    return ops;
+  }
+  if (Array.isArray(a) && Array.isArray(b) && a.length + b.length <= ARRAY_LCS_LIMIT) {
+    const keys = v => v.map(e => JSON.stringify(e));
+    const parts = diffArrays(keys(a), keys(b));
+    let i = 0; // index in the array as the operations so far leave it
+    let ai = 0;
+    let bi = 0;
+    for (let p = 0; p < parts.length; p++) {
+      const part = parts[p];
+      const n = part.count ?? part.value.length;
+      if (!part.added && !part.removed) { i += n; ai += n; bi += n; continue; }
+      if (part.removed) {
+        const next = parts[p + 1];
+        const added = next && next.added ? (next.count ?? next.value.length) : 0;
+        const paired = Math.min(n, added);
+        // Elements replaced in place are diffed; the rest are removed or added.
+        for (let k = 0; k < paired; k++) computeJsonPatch(a[ai + k], b[bi + k], `${path}/${i + k}`, ops);
+        for (let k = paired; k < n; k++) ops.push({ op: 'remove', path: `${path}/${i + paired}` });
+        for (let k = paired; k < added; k++) ops.push({ op: 'add', path: `${path}/${i + k}`, value: b[bi + k] });
+        i += added;
+        ai += n;
+        bi += added;
+        if (added) p++;
+        continue;
+      }
+      for (let k = 0; k < n; k++) ops.push({ op: 'add', path: `${path}/${i + k}`, value: b[bi + k] });
+      i += n;
+      bi += n;
+    }
+    return ops;
+  }
+  ops.push({ op: 'replace', path, value: b });
+  return ops;
+}
+
 // ── Splice patches (application/sync-splice+json) ─────────────────────────────
 // { "unit": "codepoint" | "byte", "splices": [[start, deleteCount, insert], ...] }
 // Positions refer to the old representation; splices are sorted and do not overlap.
@@ -199,7 +252,13 @@ const patchSize = data => byteLength(JSON.stringify(data));
 
 function patchFor(format, base, current) {
   const json = isJsonType(current.type);
-  if (format === JSON_PATCH && json) return same(base.data, current.data) ? [] : jsonpatch.compare(base.data, current.data);
+  if (format === JSON_PATCH && json) {
+    // The element-aligned diff is usually smaller; where it is not, the other is used.
+    const aligned = computeJsonPatch(base.data, current.data);
+    if (!aligned.length) return aligned;
+    const plain = jsonpatch.compare(base.data, current.data);
+    return patchSize(plain) < patchSize(aligned) ? plain : aligned;
+  }
   if (format === MERGE_PATCH && json) return computeMergePatch(base.data, current.data);
   if (format === SPLICE && !json) {
     return isTextType(current.type)
@@ -231,5 +290,5 @@ function buildUpdate(base, current, accept, { patchOnly = false } = {}) {
 module.exports = {
   JSON_PATCH, MERGE_PATCH, SPLICE, PATCH_FORMATS, DEFAULT_ACCEPT,
   essence, isJsonType, isTextType, representationBytes,
-  computeMergePatch, computeTextSplices, computeByteSplices, editTextSplices, editByteSplices, buildUpdate,
+  computeMergePatch, computeJsonPatch, computeTextSplices, computeByteSplices, editTextSplices, editByteSplices, buildUpdate,
 };

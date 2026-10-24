@@ -40,8 +40,9 @@ SYNC is a query format, identified by the media type `application/sync-baseline+
 - **shared results**: a redirect to a resource holding the results, the same for every client in the same state, which shared caches can store (Section 4.9);
 - **next URIs**: in every response, the URI of the client's next catch-up, which clients in the same state share and shared caches can answer (Section 4.11);
 - **watching**: a stream of the net changes to many resources, with changes made together delivered together (Section 4.12);
+- **collections**: members that a client does not know by name, sent with the collection, from the same state (Section 4.13);
 - a **JSON** and a **multipart** result format (Section 5);
-- **atomic changes** to several resources, with a precondition per resource and merging of concurrent changes to different parts of a resource (Section 7).
+- **atomic changes** to several resources, with a precondition per resource, and merging of concurrent changes: of changes to different parts, or of every change (Section 7).
 
 An earlier version of this proposal defined a new method; that design is not pursued (Appendix A).
 
@@ -135,6 +136,7 @@ Accept: application/sync-result+json
 - `next` (OPTIONAL, boolean, default `false`): asks for the URI of the next catch-up (Section 4.11).
 - `watch` (OPTIONAL, boolean, default `false`): asks the server to keep sending changes (Section 4.12).
 - `peer` (OPTIONAL, string): with `watch`, the client's name for itself, so that its own changes are not streamed back to it (Section 4.12).
+- `expand` (OPTIONAL): an array of requested resources that are collections, whose members the client also wants (Section 4.13).
 
 Members not defined here MUST be ignored.
 
@@ -257,6 +259,16 @@ Each event has the event type `sync`. Its data is a result document in the JSON 
 When the stream ends, or the client cannot apply an event, the client sends the request again with the versions it holds and so receives the net change since. Event identifiers and `Last-Event-ID` are not used: the baselines of the request are the point of resumption.
 
 A client that also changes the resources (Section 7) MAY name itself with `peer`, a string of 1 to 128 printable US-ASCII characters other than space, chosen at random with at least 64 bits of entropy, and send the same `peer` with its changes. When a server applies a change that carries the `peer` of a watch with the same credentials, it treats that watch's client as holding the versions in the change's response, which bring it current, and does not stream that change back to it: later events carry updates from those versions. A server MUST NOT do this for a change sent with other credentials, since one requester could otherwise keep another's client from seeing a change. Braid's `Peer` header field [BRAID] serves the same purpose. With `"links": true`, a server MAY send an event whose results are large as a link to a shared result: clients that receive the same change from the same versions receive the same link, so that a shared cache serves the content of the event to all of them.
+
+### 4.13. Collections
+
+A collection is a resource whose representation is a JSON value naming other resources, its members: an array of resource names (Section 2), or an object whose member names are resource names; other elements and member names are not members. A client that wants a collection's members without knowing their names in advance names the collection in `expand`.
+
+For each collection in `expand`, the server adds a result, as for baseline `null`, for each member that the client does not have: a member that is not requested and that was not a member of the collection at the client's baseline for it (every member when that baseline is `null` or not retained). The server reads the members from the same state as the collection; with `"consistent": true`, from the same snapshot (Section 4.7), so that the client never holds a collection naming a member it cannot have. It omits members that do not exist or that the requester may not read. A client that holds a member keeps it current by requesting it, as any resource; when a member leaves the collection, the client discards it unless it requested it for its own sake. Because members are compared with the client's version of the collection, a client that holds many members need not name them all in one request: it can request them in several, each with the collection.
+
+A server MAY bound the results added to one response, and indicates with `Sync-Delta-Complete: ?0` (Section 4.10) that it omitted some; the client requests the members it lacks by name. A next URI (Section 4.11) and a shared result (Section 4.9) for a request with `expand` cover the members that its results include, and a `GET` of a next URI expands the same collections. A watch (Section 4.12) follows the membership: when a collection changes, its new members are sent in full in the same event, members that left are no longer watched, and a member named before it exists is sent when it is created.
+
+Adding a member and listing it in its collection in one atomic change (Section 7) makes both visible together. With `"merge": "always"` (Section 7.3), members that clients add to a collection array concurrently are all kept.
 
 ---
 
@@ -439,7 +451,7 @@ Any mechanism in which a client presents a resume point lets the client learn wh
 
 ### 9.4. Resource Consumption
 
-One request can name many resources. Servers MUST bound the resources per request and the content size, SHOULD bound the time spent per request, and MAY use partial results (Section 4.10). Rate limits that count requests undercount SYNC; they SHOULD count resources processed. A consistent snapshot (Section 4.7) can require the server to retain state for the duration of a request; servers SHOULD bound that time. A redirect to a shared result (Section 4.9) or a next URI (Section 4.11) moves the cost of computing updates to a `GET`, which shared caches can absorb. A watch holds a connection and server state for as long as it lasts; servers SHOULD bound the number of watches per requester and in total, and MAY end a watch at any time, since the client resumes from the versions it holds. Merging a change (Section 7.3) costs a comparison of two versions; servers SHOULD bound the size of the representations they merge.
+One request can name many resources. Servers MUST bound the resources per request and the content size, SHOULD bound the time spent per request, and MAY use partial results (Section 4.10). Rate limits that count requests undercount SYNC; they SHOULD count resources processed. A consistent snapshot (Section 4.7) can require the server to retain state for the duration of a request; servers SHOULD bound that time. A redirect to a shared result (Section 4.9) or a next URI (Section 4.11) moves the cost of computing updates to a `GET`, which shared caches can absorb. A watch holds a connection and server state for as long as it lasts; servers SHOULD bound the number of watches per requester and in total, and MAY end a watch at any time, since the client resumes from the versions it holds. Merging a change (Section 7.3) costs a comparison of two versions; servers SHOULD bound the size of the representations they merge. Expanding a collection (Section 4.13) turns one request into a result per member; servers SHOULD bound the results added to one response.
 
 ### 9.5. Replay and Integrity
 
@@ -574,6 +586,7 @@ The proposal posted on 2026-10-05 defined a new method, SYNC. Discussion on the 
 - The smallest patch among the accepted formats (Section 4.5).
 - Atomic changes to several resources, with merging of concurrent changes (Section 7): `"merge": true` for changes to different parts, `"merge": "always"` for every concurrent change.
 - `peer`, so that a client's own changes are not streamed back to it (Section 4.12).
+- Collections (Section 4.13): members a client does not know by name come with the collection, in one request, and watches follow membership.
 - Scope, resource names, and per-resource authorization defined.
 - Interaction with caching, conditional and range requests, and result URIs defined.
 - Errors as problem details, aligned with Section 2.1 of [RFC10008].

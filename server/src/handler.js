@@ -220,7 +220,11 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
     const names = Object.keys(request.baselines);
     const w = {
       names,
+      requested: new Set(names),
       watched: new Set(names),
+      // With expand: the members of each expanded collection, which are watched too.
+      expand: request.expand || null,
+      memberOf: new Map(),
       held: new Map(Object.entries(request.baselines)), // what the client holds after the events sent so far
       consistent: request.consistent === true,
       request,
@@ -239,7 +243,7 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
       busy: true,
       closed: false,
     };
-    w.groupKey = () => JSON.stringify([w.credentials, w.names, w.names.map(r => w.held.get(r) ?? null), w.accept, request.recover !== false, w.consistent, !!w.linkOptions, !!w.eventLinks]);
+    w.groupKey = () => JSON.stringify([w.credentials, w.expand, w.names, w.names.map(r => w.held.get(r) ?? null), w.accept, request.recover !== false, w.consistent, !!w.linkOptions, !!w.eventLinks]);
     w.write = text => new Promise(resolve => {
       if (w.closed) return resolve();
       if (res.write(text)) return resolve();
@@ -299,7 +303,10 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
   async function prepare(w, subset, everything, shared = false) {
     const { request, accept, held } = w;
     const baselines = Object.fromEntries(subset.map(r => [r, held.get(r) ?? null]));
-    const { planned } = await planResults(baselines, { recover: request.recover !== false, consistent: w.consistent, store, context: w.context });
+    // Collections that changed are expanded: members the client does not yet have
+    // are added, in full, and the watch follows the new membership (sendEvent).
+    const expand = w.expand && w.expand.filter(c => subset.includes(c));
+    const { planned, memberships } = await planResults(baselines, { recover: request.recover !== false, consistent: w.consistent, store, context: w.context, expand, held: w.watched, isName: isResourceName });
     const changed = everything ? planned : planned.filter(({ resource, plan }) => plan.status !== 304 && !(plan.status === 404 && held.get(resource) === null));
     if (!changed.length) return null;
     // An event's content is determined by the versions it connects and the options,
@@ -316,15 +323,28 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
       events.set(key, data);
       if (events.size > EVENT_MEMO_ENTRIES) events.delete(events.keys().next().value);
     }
-    return { changed, data };
+    return { changed, data, memberships };
   }
 
   // Records what watcher `w` now holds and writes the event; `w` stays busy until
   // the event is written.
-  function sendEvent(w, { changed, data }) {
+  function sendEvent(w, { changed, data, memberships }) {
     if (w.closed) return;
     for (const { resource, plan } of changed) w.held.set(resource, plan.status === 200 || plan.status === 304 ? plan.to : null);
+    if (memberships?.size) followMembers(w, memberships);
     w.write(`event: sync\ndata: ${data}\n\n`).then(() => release(w));
+  }
+
+  // Watches the current members of the expanded collections (and what was
+  // requested), and stops watching members that left. A member that does not
+  // exist yet is watched too (from null, as nothing is held), so its creation is sent.
+  function followMembers(w, memberships) {
+    for (const [collection, members] of memberships) w.memberOf.set(collection, new Set(members));
+    const wanted = new Set(w.requested);
+    for (const members of w.memberOf.values()) for (const m of members) wanted.add(m);
+    for (const m of wanted) w.watched.add(m);
+    for (const m of [...w.watched]) if (!wanted.has(m)) { w.watched.delete(m); w.held.delete(m); w.dirty.delete(m); }
+    w.names = [...w.watched];
   }
 
   function release(w) {
@@ -436,8 +456,8 @@ function syncHandler({ store, cacheControl = 'no-store', allowPost = true, stric
     const planned = plansOf(payload);
     const results = await resolvePlanned(planned, { store, context, accept: payload.a || undefined, links: payload.l ? lc : null });
     if (!results) return null;
-    const response = resultResponse(results, resultTypeOf(payload), payload.c);
-    const request = { recover: payload.rc, links: payload.l, consistent: payload.c !== '', next: payload.x };
+    const response = resultResponse(results, resultTypeOf(payload), payload.c, payload.i !== 0);
+    const request = { recover: payload.rc, links: payload.l, consistent: payload.c !== '', next: payload.x, ...(payload.e ? { expand: payload.e } : {}) };
     Object.assign(response.headers, nextField(planned, resultTypeOf(payload), request, payload.a || undefined, lc));
     return response;
   }

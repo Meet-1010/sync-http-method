@@ -67,7 +67,7 @@ async function resolveLinks(results, baseUrl, fetchImpl, headers, signal) {
 //            Sync-Consistent response field).
 async function syncFetch(url, baselines, {
   fetch: fetchImpl = globalThis.fetch, transport = 'auto', result = 'json',
-  accept, recover, consistent, links, redirect, next, headers, signal,
+  accept, recover, consistent, links, redirect, next, expand, headers, signal,
 } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('No fetch implementation available; pass { fetch }');
   if (!ACCEPT[result]) throw new Error(`Unknown result format ${result}`);
@@ -79,6 +79,7 @@ async function syncFetch(url, baselines, {
   if (links) payload.links = true;
   if (redirect) payload.redirect = true;
   if (next) payload.next = true;
+  if (expand?.length) payload.expand = expand;
   const body = JSON.stringify(payload);
   const { redirect: _, ...direct } = payload;
 
@@ -165,6 +166,13 @@ const pause = (ms, signal) => new Promise(resolve => {
 const CHANGES_TYPE = 'application/sync-changes+json';
 // Stands for "the client's own copy" when applying the update a rebased write returns.
 const MINE = '\u0000mine';
+// Names per request when asking for members by name.
+const MAX_NAMES = 1000;
+const isResourceName = k => /^\/(?!\/)(?:[A-Za-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9A-Fa-f]{2})*$/.test(k);
+// A collection's members: a JSON array of resource names, or an object whose member names are resource names.
+const membersOf = value => (Array.isArray(value) ? value : value && typeof value === 'object' ? Object.keys(value) : [])
+  .filter(n => typeof n === 'string' && isResourceName(n));
+
 const idempotencyKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
 
 // Key under which a client's serialized state keeps its next URI (resource names start with "/").
@@ -245,23 +253,29 @@ class SyncClient {
   // polls every pollMs (using its next URI when it has one). With consistent:
   // true, every state passed to onChange existed on the server at one instant.
   // Returns { close(), closed }, where closed settles when watching stops.
-  watch(resources, { onChange, onError, signal, consistent = this.options.consistent, pollMs = 5000, retryMs = 1000 } = {}) {
-    const list = resources ?? [...this.entries.keys()];
+  watch(resources, { onChange, onError, signal, consistent = this.options.consistent, pollMs = 5000, retryMs = 1000, expand } = {}) {
+    const requested = resources ?? [...this.entries.keys()];
+    const keep = new Set(requested);
+    // With expand, the members of those collections are watched too (Section 4.13).
+    const names = () => [...new Set([...requested, ...this.heldMembers(expand)])];
     const controller = new AbortController();
     if (signal) {
       if (signal.aborted) controller.abort();
       else signal.addEventListener('abort', () => controller.abort(), { once: true });
     }
     const stop = controller.signal;
-    const values = () => Object.fromEntries(list.filter(r => this.entries.has(r)).map(r => [r, this.entries.get(r).value]));
-    const report = (changed, removed) => { if (changed.length || removed.length) onChange?.({ values: values(), changed, removed }); };
+    const values = () => Object.fromEntries(names().filter(r => this.entries.has(r)).map(r => [r, this.entries.get(r).value]));
+    const report = (changed, removed, before) => {
+      if (before) this.dropFormerMembers(before, expand, keep, removed);
+      if (changed.length || removed.length) onChange?.({ values: values(), changed, removed });
+    };
 
     const run = async () => {
       let delay = retryMs;
       while (!stop.aborted) {
         let outcome;
         try {
-          outcome = await this.watchOnce(list, consistent, report, stop);
+          outcome = await this.watchOnce(names(), consistent, report, stop, expand);
         } catch (err) {
           if (stop.aborted) break;
           if (err instanceof SyncError && err.fatal) { onError?.(err); throw err; }
@@ -275,7 +289,7 @@ class SyncClient {
           await pause(pollMs, stop);
           if (stop.aborted) break;
           try {
-            const out = await this.sync(list, { consistent, signal: stop });
+            const out = await this.sync(requested, { consistent, signal: stop, expand });
             report(out.changed, out.removed);
           } catch (err) {
             if (stop.aborted) break;
@@ -298,7 +312,7 @@ class SyncClient {
 
   // One watch request. Returns 'ended' when the server streamed and the stream
   // ended, 'results' when it answered with ordinary results (already applied).
-  async watchOnce(list, consistent, report, signal) {
+  async watchOnce(list, consistent, report, signal, expand) {
     const fetchImpl = this.options.fetch ?? globalThis.fetch;
     const base = new URL(this.url, globalThis.location?.href);
     const baselines = Object.fromEntries(list.map(r => [r, this.entries.get(r)?.version ?? null]));
@@ -309,6 +323,7 @@ class SyncClient {
     if (recover === false) payload.recover = false;
     if (consistent) payload.consistent = true;
     if (links) payload.links = true;
+    if (expand?.length) payload.expand = expand;
     const init = method => ({
       method,
       headers: { 'Content-Type': SYNC_TYPE, Accept: `text/event-stream, ${RESULT_TYPE};q=0.5`, ...headers },
@@ -348,9 +363,10 @@ class SyncClient {
       await resolveLinks(body.results, base, fetchImpl, headers, signal);
       const changed = [];
       const removed = [];
+      const before = this.heldMembers(expand);
       const retry = this.applyResults(body.results, changed, removed);
       for (const r of retry) this.entries.delete(r);
-      report(changed, removed);
+      report(changed, removed, before);
       return 'results';
     }
 
@@ -393,8 +409,9 @@ class SyncClient {
         await resolveLinks(doc.results, base, fetchImpl, headers, signal);
         const changed = [];
         const removed = [];
+        const before = this.heldMembers(expand);
         const retry = this.applyResults(doc.results, changed, removed);
-        report(changed, removed);
+        report(changed, removed, before);
         if (retry.length) {
           // The server now assumes versions this client does not hold. Ask again:
           // a link that could not be fetched (status 0) is fine to ask for again
@@ -480,16 +497,36 @@ class SyncClient {
 
   // What a next URI was issued for: the resources, the versions held, and the
   // options that shape the request. A next URI is used only when all are unchanged.
-  stateKey(list, consistent) {
+  stateKey(list, consistent, expand) {
     const held = list.map(r => [r, this.entries.get(r)?.version ?? null]);
     const { accept, recover, links, result } = this.options;
-    return JSON.stringify([held, accept, recover !== false, !!links, result || 'json', !!consistent]);
+    return JSON.stringify([held, accept, recover !== false, !!links, result || 'json', !!consistent, expand || null]);
+  }
+
+  // The members of the expanded collections this client holds (Section 4.13).
+  heldMembers(expand) {
+    const out = new Set();
+    for (const c of expand || []) {
+      const e = this.entries.get(c);
+      if (e) for (const m of membersOf(e.value)) out.add(m);
+    }
+    return out;
+  }
+
+  // Drops the members that left the expanded collections (unless asked for by name).
+  dropFormerMembers(before, expand, keep, removed) {
+    const now = this.heldMembers(expand);
+    for (const m of before) if (!now.has(m) && !keep.has(m) && this.entries.delete(m) && !removed.includes(m)) removed.push(m);
   }
 
   // options.consistent: require every value to come from one instant; throws
   // SyncError if the server cannot guarantee it.
-  async sync(resources, { signal, consistent = this.options.consistent } = {}) {
-    const list = resources ?? [...this.entries.keys()];
+  async sync(resources, { signal, consistent = this.options.consistent, expand } = {}) {
+    const requested = resources ?? [...this.entries.keys()];
+    // With expand, the members of those collections it holds are asked for too, so
+    // that they are kept current; members it lacks the server sends (Section 4.13).
+    const before = this.heldMembers(expand);
+    const list = [...new Set([...requested, ...before])];
     const changed = [];
     const removed = [];
 
@@ -505,12 +542,12 @@ class SyncClient {
     const request = (names, overrides = {}) => {
       const baselines = {};
       for (const r of names) baselines[r] = this.entries.get(r)?.version ?? null;
-      return syncFetch(this.url, baselines, { ...this.options, ...overrides, consistent, signal });
+      return syncFetch(this.url, baselines, { ...this.options, ...overrides, consistent, signal, expand: overrides.expand === undefined ? expand : overrides.expand });
     };
 
     // First round: the next URI if this client holds exactly what it was issued
     // for, otherwise a request. A next URI that fails is replaced by a request.
-    const key = this.stateKey(list, consistent);
+    const key = this.stateKey(list, consistent, expand);
     let res = null;
     if (this.options.next && this.nextUri?.key === key) {
       try {
@@ -538,13 +575,34 @@ class SyncClient {
         const failing = apply(await request(list, direct));
         if (failing.length) throw new SyncError(409, null, `Could not synchronize ${failing.join(', ')} consistently`);
       }
-    } else if (uri) {
+    }
+
+    // Members the server left out (a response bound) or that are listed but were not
+    // yet held are asked for by name, in requests of at most MAX_NAMES.
+    let complete = res.headers?.get?.('sync-delta-complete') !== '?0';
+    if (expand?.length) {
+      const asked = new Set(list);
+      for (let round = 0; round < 8; round++) {
+        const missing = [...this.heldMembers(expand)].filter(m => !this.entries.has(m) && !asked.has(m));
+        if (!missing.length) break;
+        complete = false;
+        for (let i = 0; i < missing.length; i += MAX_NAMES) {
+          const batch = missing.slice(i, i + MAX_NAMES);
+          for (const m of batch) asked.add(m);
+          const failing = apply(await request(batch, { expand: [], links: false, redirect: false, next: false }));
+          for (const r of failing) this.entries.delete(r);
+        }
+      }
+      this.dropFormerMembers(before, expand, new Set(requested), removed);
+    }
+    if (uri && !retry.length && complete) {
       // Every result applied: this client now holds exactly the versions the next URI names.
-      this.nextUri = { uri, key: this.stateKey(list, consistent) };
+      const after = [...new Set([...requested, ...this.heldMembers(expand)])];
+      this.nextUri = { uri, key: this.stateKey(after, consistent, expand) };
     }
 
     const values = {};
-    for (const r of list) if (this.entries.has(r)) values[r] = this.entries.get(r).value;
+    for (const r of new Set([...requested, ...this.heldMembers(expand)])) if (this.entries.has(r)) values[r] = this.entries.get(r).value;
     return { values, changed, removed };
   }
 }

@@ -1,10 +1,13 @@
 'use strict';
 
 const { demoStore } = require('./version-store');
-const { buildUpdate, representationBytes, DEFAULT_ACCEPT } = require('./formats');
+const { buildUpdate, representationBytes, DEFAULT_ACCEPT, isJsonType } = require('./formats');
 const { canonical, sameVersion, versionKey, isVersion } = require('./versions');
 
-const MAX_RESOURCES = 100;
+const MAX_RESOURCES = 1000;
+// Results per response when collections are expanded (Section 4.13); members
+// beyond it are left for the next request.
+const MAX_RESULTS = 2000;
 
 // A client's name for itself in watches and writes (Sections 4.12 and 7.1).
 const isPeer = p => typeof p === 'string' && /^[\x21-\x7E]{1,128}$/.test(p);
@@ -87,7 +90,7 @@ async function planOne(view, resource, baseline, { recover, context }) {
   const current = checked(await view.getCurrent(resource, context), 'getCurrent');
   if (!current) return { plan: { status: 404 } };
   const to = canonical(current.version);
-  if (baseline !== null && sameVersion(baseline, current.version)) return { plan: { status: 304, to } };
+  if (baseline !== null && sameVersion(baseline, current.version)) return { plan: { status: 304, to }, current };
 
   const base = baseline === null ? null : checked(await view.getVersion(resource, baseline, context), 'getVersion');
   if (baseline !== null && !base) {
@@ -143,19 +146,57 @@ function withContent(result, resource, links) {
 
 // ── Requests ──────────────────────────────────────────────────────────────────
 
+// The members of a collection (Section 4.13): a JSON array of resource names, or
+// a JSON object whose member names are resource names. Other values have none.
+function membersOf(rep, isName) {
+  if (!rep || !isJsonType(typeOf(rep))) return [];
+  const data = rep.data;
+  const names = Array.isArray(data) ? data : data && typeof data === 'object' ? Object.keys(data) : [];
+  return names.filter(n => typeof n === 'string' && isName(n));
+}
+
 // Plans every baseline independently. A stale or missing resource affects only
 // its own entry, never the rest of the request. With consistent: true and a store
-// that offers snapshot(), every resource is read from the same instant.
-async function planResults(baselines, { recover = true, store = defaultStore, context = {}, consistent = false } = {}) {
+// that offers snapshot(), every resource is read from the same instant. With
+// expand, members of those collections that the client does not have are planned
+// too, from the same view, as if requested with baseline null: members that are
+// not requested and were not members at the client's version of the collection
+// (all of them when it has none). Members that do not exist (or that the
+// requester may not read) are left out. `complete` is false
+// when members were left out to stay within MAX_RESULTS; `memberships` maps each
+// expanded collection that was read to its members.
+async function planResults(baselines, { recover = true, store = defaultStore, context = {}, consistent = false, expand = null, held = null, isName = () => true } = {}) {
   const snapshotted = consistent && typeof store.snapshot === 'function';
   const view = snapshotted ? await store.snapshot(context) : store;
   const entries = Object.entries(baselines);
-  const planned = await Promise.all(entries.map(([resource, baseline]) =>
+  const plans = await Promise.all(entries.map(([resource, baseline]) =>
     planOne(view, resource, baseline, { recover, context })));
+  const planned = entries.map(([resource], i) => ({ resource, ...plans[i] }));
+  let complete = true;
+  const memberships = new Map();
+  if (expand && expand.length) {
+    // `held`: names the client already has from earlier results (a watch).
+    const requested = new Set([...entries.map(([r]) => r), ...(held || [])]);
+    const added = new Set();
+    for (const p of planned) {
+      if (!expand.includes(p.resource) || p.plan.status === 409) continue;
+      const members = membersOf(p.current, isName);
+      memberships.set(p.resource, members);
+      // At its version of the collection, the client already had those members.
+      const had = new Set(p.plan.status === 304 ? members : p.base ? membersOf(p.base, isName) : []);
+      for (const m of members) if (!requested.has(m) && !had.has(m)) added.add(m);
+    }
+    let names = [...added];
+    if (planned.length + names.length > MAX_RESULTS) { complete = false; names = names.slice(0, Math.max(0, MAX_RESULTS - planned.length)); }
+    const more = await Promise.all(names.map(r => planOne(view, r, null, { recover, context })));
+    names.forEach((resource, i) => { if (more[i].plan.status !== 404) planned.push({ resource, member: true, ...more[i] }); });
+  }
   return {
-    planned: entries.map(([resource], i) => ({ resource, ...planned[i] })),
+    planned,
     allUnchanged: planned.every(p => p.plan.status === 304),
     consistent: snapshotted,
+    complete,
+    memberships,
   };
 }
 
@@ -203,5 +244,5 @@ async function resolvePlanned(plans, { store = defaultStore, context = {}, accep
 
 module.exports = {
   computeResults, planResults, materializeAll, resolveLink, resolvePlanned,
-  defaultStore, MAX_RESOURCES, isPeer, rememberUpdate, stats,
+  defaultStore, MAX_RESOURCES, MAX_RESULTS, isPeer, rememberUpdate, membersOf, stats,
 };

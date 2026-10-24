@@ -49,6 +49,11 @@ export interface SyncFetchOptions {
    * SyncClient uses it automatically while it holds exactly those versions.
    */
   next?: boolean;
+  /**
+   * Requested collections to expand: their members that the client does not have come with the results
+   * (a collection is a JSON array of resource names, or an object whose member names are resource names).
+   */
+  expand?: string[];
   headers?: Record<string, string>;
   signal?: AbortSignal;
 }
@@ -105,6 +110,8 @@ export interface WatchOptions<T = Value> {
   signal?: AbortSignal;
   /** Every state passed to onChange existed on the server at one instant; fails if the server cannot guarantee it. */
   consistent?: boolean;
+  /** Collections among the resources whose members are watched too, following their membership. */
+  expand?: string[];
   /** Polling interval against a server that cannot stream. Default 5000. */
   pollMs?: number;
   /** First delay before reconnecting after a failure (doubling up to 30 s). Default 1000. */
@@ -129,7 +136,8 @@ export class SyncClient<T = Value> {
    */
   write(changes: Record<string, WriteChange<T>>, options?: { merge?: boolean | 'always'; signal?: AbortSignal }): Promise<WriteOutcome>;
   /** With consistent: true, throws SyncError unless the server confirms a consistent snapshot. */
-  sync(resources?: string[], options?: { signal?: AbortSignal; consistent?: boolean }): Promise<SyncOutcome<T>>;
+  /** With expand, the members of those collections are kept too: new ones are added, ones that leave are removed. */
+  sync(resources?: string[], options?: { signal?: AbortSignal; consistent?: boolean; expand?: string[] }): Promise<SyncOutcome<T>>;
   get(resource: string): T | undefined;
   toJSON(): SyncClientState;
   load(state: SyncClientState): void;

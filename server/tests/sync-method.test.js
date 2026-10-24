@@ -182,9 +182,9 @@ describe('Request validation', () => {
 // ─── Limits (SECURITY-ANALYSIS: amplification) ───────────────────────────────
 
 describe('Limits', () => {
-  test('413 when more than 100 resources are requested', async () => {
+  test('413 when more than 1000 resources are requested', async () => {
     const baselines = {};
-    for (let i = 0; i < 101; i++) baselines[`/r/${i}`] = null;
+    for (let i = 0; i < 1001; i++) baselines[`/r/${i}`] = null;
     expect((await sync({ baselines })).status).toBe(413);
   });
 
