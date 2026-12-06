@@ -7,7 +7,7 @@ Client: "I hold /users at v42, /doc.md at [alice-17, bob-9], and nothing for /lo
 Server: "/users: patch.  /doc.md: splice.  /logo.png: here it is."
 ```
 
-SYNC is a request format for the standard HTTP **QUERY** method ([RFC 10008](https://www.rfc-editor.org/rfc/rfc10008)), with a companion format for POST, so it works with existing servers, browsers and intermediaries. Specification: [`spec/SYNC-method-draft.md`](spec/SYNC-method-draft.md).
+SYNC is a request format for the standard HTTP **QUERY** method ([RFC 10008](https://www.rfc-editor.org/rfc/rfc10008)), with a companion format for POST, so it works with existing servers, browsers and intermediaries. Specification: [`spec/SYNC-method-draft.md`](spec/SYNC-method-draft.md), posted to the IETF as [draft-chauhan-http-sync](https://datatracker.ietf.org/doc/draft-chauhan-http-sync/). Paper: [doi:10.5281/zenodo.24889807](https://doi.org/10.5281/zenodo.24889807).
 
 ## What it solves, measured
 

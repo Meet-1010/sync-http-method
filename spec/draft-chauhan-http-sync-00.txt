@@ -3,9 +3,9 @@
 
 
 Network Working Group                                         M. Chauhan
-Internet-Draft                                           24 October 2026
+Internet-Draft                                           6 December 2026
 Intended status: Standards Track                                        
-Expires: 27 April 2027
+Expires: 9 June 2027
 
 
    SYNC: Consistent, Cacheable Synchronization of Many HTTP Resources
@@ -53,12 +53,12 @@ Status of This Memo
 
 
 
-Chauhan                   Expires 27 April 2027                 [Page 1]
+Chauhan                    Expires 9 June 2027                  [Page 1]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
-   This Internet-Draft will expire on 27 April 2027.
+   This Internet-Draft will expire on 9 June 2027.
 
 Copyright Notice
 
@@ -109,9 +109,9 @@ Table of Contents
 
 
 
-Chauhan                   Expires 27 April 2027                 [Page 2]
+Chauhan                    Expires 9 June 2027                  [Page 2]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
      7.3.  Merging Concurrent Changes  . . . . . . . . . . . . . . .  23
@@ -165,9 +165,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                 [Page 3]
+Chauhan                    Expires 9 June 2027                  [Page 3]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    1.  *Overhead.* Each request carries its own headers and, often, its
@@ -221,9 +221,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                 [Page 4]
+Chauhan                    Expires 9 June 2027                  [Page 4]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    *  *shared results*: a redirect to a resource holding the results,
@@ -277,9 +277,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                 [Page 5]
+Chauhan                    Expires 9 June 2027                  [Page 5]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    *Mercure* [MERCURE].  A publish/subscribe hub delivering updates over
@@ -333,9 +333,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                 [Page 6]
+Chauhan                    Expires 9 June 2027                  [Page 6]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    *Resource name:* An absolute-path reference (Section 4.2 of
@@ -389,9 +389,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                 [Page 7]
+Chauhan                    Expires 9 June 2027                  [Page 7]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
 4.1.  Target Resource and Scope
@@ -445,9 +445,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                 [Page 8]
+Chauhan                    Expires 9 June 2027                  [Page 8]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    *  accept (OPTIONAL): an array of the patch media types the client
@@ -501,9 +501,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                 [Page 9]
+Chauhan                    Expires 9 June 2027                  [Page 9]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
 4.3.  Request Errors
@@ -557,9 +557,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 10]
+Chauhan                    Expires 9 June 2027                 [Page 10]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
      +========+======================+===============================+
@@ -613,9 +613,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 11]
+Chauhan                    Expires 9 June 2027                 [Page 11]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    How a representation is held and carried depends only on its media
@@ -669,9 +669,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 12]
+Chauhan                    Expires 9 June 2027                 [Page 12]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    A server that honors the request MUST compute every result from the
@@ -725,9 +725,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 13]
+Chauhan                    Expires 9 June 2027                 [Page 13]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    *  MUST NOT allow a link to be forged or altered to identify other
@@ -781,9 +781,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 14]
+Chauhan                    Expires 9 June 2027                 [Page 14]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    *  A server MUST NOT send a URI longer than the intermediaries on its
@@ -837,9 +837,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 15]
+Chauhan                    Expires 9 June 2027                 [Page 15]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    the origin while nothing has changed.  The response to a GET of a
@@ -893,9 +893,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 16]
+Chauhan                    Expires 9 June 2027                 [Page 16]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    When the stream ends, or the client cannot apply an event, the client
@@ -949,9 +949,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 17]
+Chauhan                    Expires 9 June 2027                 [Page 17]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    or that the requester may not read.  A client that holds a member
@@ -1005,9 +1005,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 18]
+Chauhan                    Expires 9 June 2027                 [Page 18]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
 5.  Result Formats
@@ -1061,9 +1061,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 19]
+Chauhan                    Expires 9 June 2027                 [Page 19]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
 5.2.  Multipart (multipart/mixed)
@@ -1117,9 +1117,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 20]
+Chauhan                    Expires 9 June 2027                 [Page 20]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    *  unit (OPTIONAL): "codepoint" or "byte".  If absent, it is
@@ -1173,9 +1173,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 21]
+Chauhan                    Expires 9 June 2027                 [Page 21]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    *  changes (REQUIRED): an object whose member names are resource
@@ -1229,9 +1229,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 22]
+Chauhan                    Expires 9 June 2027                 [Page 22]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    The response is 200 (OK) when the changes were applied and 409
@@ -1285,9 +1285,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 23]
+Chauhan                    Expires 9 June 2027                 [Page 23]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    With "merge": true, the change is applied to C when the two affect
@@ -1341,9 +1341,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 24]
+Chauhan                    Expires 9 June 2027                 [Page 24]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    otherwise it is an edit that the server infers by comparing the
@@ -1397,9 +1397,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 25]
+Chauhan                    Expires 9 June 2027                 [Page 25]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    A server MUST treat semantically equivalent request content
@@ -1453,9 +1453,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 26]
+Chauhan                    Expires 9 June 2027                 [Page 26]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    links (Section 4.8) sent 93 KiB in 65 requests, against 99 KiB in 97
@@ -1509,9 +1509,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 27]
+Chauhan                    Expires 9 June 2027                 [Page 27]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    10% fewer bytes up and 36% fewer down.  The repository contains the
@@ -1565,9 +1565,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 28]
+Chauhan                    Expires 9 June 2027                 [Page 28]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
 9.3.  Probing Versions
@@ -1621,9 +1621,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 29]
+Chauhan                    Expires 9 June 2027                 [Page 29]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
 9.7.  Links, Shared Results, and Next URIs
@@ -1677,9 +1677,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 30]
+Chauhan                    Expires 9 June 2027                 [Page 30]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
 10.  Fallback to POST
@@ -1733,9 +1733,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 31]
+Chauhan                    Expires 9 June 2027                 [Page 31]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    *  Restrictions on usage: none
@@ -1789,9 +1789,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 32]
+Chauhan                    Expires 9 June 2027                 [Page 32]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    6.  *Merge types.* Should a resource be able to declare a merge type
@@ -1845,9 +1845,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 33]
+Chauhan                    Expires 9 June 2027                 [Page 33]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    [RFC6838]  Freed, N., Klensin, J., and T. Hansen, "Media Type
@@ -1901,9 +1901,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 34]
+Chauhan                    Expires 9 June 2027                 [Page 34]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    [RFC9651]  Nottingham, M. and P. Kamp, "Structured Field Values for
@@ -1957,9 +1957,9 @@ Internet-Draft                    SYNC                      October 2026
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 35]
+Chauhan                    Expires 9 June 2027                 [Page 35]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    [RFC3229]  Mogul, J., Krishnamurthy, B., Douglis, F., Feldmann, A.,
@@ -2013,9 +2013,9 @@ Appendix B.  Changes from the 2026-10-05 Proposal
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 36]
+Chauhan                    Expires 9 June 2027                 [Page 36]
 
-Internet-Draft                    SYNC                      October 2026
+Internet-Draft                    SYNC                     December 2026
 
 
    *  The smallest patch among the accepted formats (Section 4.5).
@@ -2069,4 +2069,4 @@ Author's Address
 
 
 
-Chauhan                   Expires 27 April 2027                [Page 37]
+Chauhan                    Expires 9 June 2027                 [Page 37]

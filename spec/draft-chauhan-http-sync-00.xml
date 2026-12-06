@@ -4,7 +4,7 @@
 <title abbrev="SYNC">SYNC: Consistent, Cacheable Synchronization of Many HTTP Resources</title>
 <seriesInfo name="Internet-Draft" value="draft-chauhan-http-sync-00"/>
 <author fullname="Meet Chauhan" initials="M." surname="Chauhan"><address><email>meetsc04@gmail.com</email></address></author>
-<date year="2026" month="October" day="24"/>
+<date year="2026" month="December" day="6"/>
 <area>Web and Internet Transport</area>
 <keyword>HTTP</keyword><keyword>QUERY</keyword><keyword>synchronization</keyword><keyword>caching</keyword><keyword>delta</keyword>
 <abstract>
